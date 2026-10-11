@@ -12,17 +12,21 @@ Extract a design identity from the current codebase and write `.dna/identity.yam
 ```bash
 dna start           # extract identity
 dna start --force   # re-extract over an existing identity.yaml
+dna start --all     # print every row of the lists that are cut short
 ```
 
-Reads every stylesheet `dna check` lints — `.css`, `.scss`, `.less`, `.pcss` — so a value used only in a preprocessor file still reaches the identity.
+Reads every stylesheet `dna check` lints — `.css`, `.scss`, `.less`, `.pcss` — so a value used only in a preprocessor file still reaches the identity. `dna start`, `dna check`, `dna doctor` and `dna similar` share one scope: `dna check` lints exactly the files `dna start` reads. Since 0.2.21 that means **`excludePaths` applies to `dna start` too** — a file under an excluded path contributes nothing to the identity — and `node_modules` is never a source. A `tokenSources` file under an excluded path is still read for its token definitions.
 
 **What it extracts:**
 - CSS custom properties (the palette, with tiers inferred from the token resolution graph)
 - Tailwind color tokens and the configured spacing scale — a real `theme.spacing` / `extend.spacing` in your `tailwind.config.*` is recorded as `scales.spacingScale`
 - shadcn/ui-style HSL-channel tokens (`--primary: 142 71% 29%`) — recognized as colors only when real usage corroborates them via `hsl(var(--x))` somewhere in live source; a bare number triple is never fabricated into a color
 - Font sizes in use (the type scale), with observed-in-usage values annotated for review — the extractor surfaces, never silently drops
-- The spacing grid unit
+- The spacing grid unit — spacing is observed by magnitude, from every value of a multi-value declaration (`margin: -3px 4px` is usage of the 3 and 4 steps); a negative step and `0` are never written
 - Radius scale and idioms
+- Font families — a top-level `fonts` block, each family marked declared or observed (see [`font-family-allowlist`](/docs/dna/rules/reference#font-family-allowlist))
+
+An `em` length is not converted to px on any axis: it is relative to a font size dna does not know, so `dna start` records no entry for it. `rem` is read at 16px, and px values are rounded to at most 2 decimals.
 
 **What it writes:**
 - `.dna/identity.yaml` — the identity with per-value provenance
@@ -37,6 +41,19 @@ Since 0.2.20, `--force` also:
 - **re-derives `scales.spacingScale`** when the loaded `tailwind.config.*` declares a spacing scale — the array becomes that scale plus your adopted values, with added and removed values named. A value typed into the array by hand is removed; keep one the theme does not declare with `dna allow spacing <px> --why "…"`
 - **keeps `intent:` items exactly as typed**, comments included (0.2.19 rewrote the block to `intent: []`)
 - **lists what it does not write back** — a `not carried forward` block under the diff names each piece of hand-written text it dropped (a field dna does not carry, text after an entry's closing brace, …), with its line number in the file as it was on disk
+
+Since 0.2.21, the first `--force` changes more of an identity than it did. Nothing in a recorded identity moves until you run it; then:
+- **spacing is recorded by magnitude** — a legacy negative entry (`spacing--8`) is folded into `spacing-8` with its hand-written note carried, and a legacy `spacing-0` entry is removed and named
+- **entries that came from an `em` value read at 16px are dropped** and named in the diff
+- **a `fonts` block is added** when dna finds a family. A plain `dna start` over an existing identity does not add it
+- **a hand-written `pairs:` block is kept as typed** (0.2.20 dropped it as an unread line). The first `--force` can move it to after `intent:`
+- **values from excluded paths leave the identity**, and with `tokenScopes.prefer` set, custom-property values are re-read from the preferred scope
+
+A second `--force` reports "identity unchanged".
+
+**`--all`.** Several lists are cut at 8 rows and end in `… and N more`: redefined custom properties, the `--force` diff per kind, and the `tokenScopes` "declared in no preferred scope" line. `dna start --all` prints every row — over an existing identity that is `dna start --force --all`. It changes what is printed, never what is written. Give `--all` on the run itself: a `--force` run has already replaced the identity, so repeating it shows "identity unchanged" and no rows.
+
+**Pointer lines.** When an identity is written, `dna start` prints ``ℹ N identity health notes — run `dna doctor` `` and ``ℹ N style-bearing files are not checked — run `dna doctor` `` when there is something unacknowledged to see. See [dna doctor](#dna-doctor).
 
 > If a `tailwind.config.*` cannot be loaded (dependencies not installed, a failing import, a syntax error), `dna start` reports it as `config-load-error` and `--force` carries the theme-sourced steps forward unverified instead of deleting them.
 >
@@ -69,7 +86,20 @@ A `tailwind.config.*` that cannot be loaded is reported as a named `config-load-
 
 **Large runs.** `dna check` prints at most 1,000 errors and 1,000 warnings. Past that it prints how many more there are; the headline and the exit code still count everything, every finding is in `.dna/log.jsonl`, and `--all-findings` prints them all.
 
+**Closing lines.** Since 0.2.21 a run can end with up to two `ℹ` pointer lines. Neither changes the exit code, a finding, or a `✓`/`✗`:
+
+```
+  ℹ 45 of 65 off-grid-spacing errors are 3 values: 10px ×16, 6px ×15, 14px ×14 — keep one with dna allow spacing <n> --why "…"
+  ℹ 3 identity values are unreviewed (spacing 2, radius 1) — run `dna doctor` to see them
+```
+
+The first is printed when the run has at least 10 `off-grid-spacing` findings and its three most frequent values account for at least half of them. The second is printed when the identity holds unreviewed values — ones `dna start` recorded from usage that nobody adopted; `dna doctor` lists them.
+
+**Diff mode and git.** Every git call has a 10 s timeout. A git that fails or does not answer is a named error with exit `1` (`✗ git did not answer within 10000 ms (git diff)`), where 0.2.20 printed "nothing to check" and exited `0`. `DNA_GIT_TIMEOUT_MS` changes the timeout.
+
 Exit `1` on violations; `0` on clean or nothing-to-check. Tri-state output — a run with nothing to check never renders as a green pass.
+
+> **Upgrading to 0.2.21: a previously green `dna check` can turn red.** Every value of a multi-value `padding` / `margin` / `gap` / `inset` declaration is now linted — 0.2.20 read a spacing declaration only when its whole value was one length, so `padding: 13px 15px` was never checked. Measured against 0.2.20, a marketing site went from 0 errors to 65 without a line of it changing, and `dna start --force` does not make these go away. Per value, either keep it with `dna allow spacing <n> --why "<reason>"` or change the usage. If you gate commits or CI on `dna check --audit`, do this before upgrading the gate; a diff-mode check judges only changed lines, as before. See [`off-grid-spacing`](/docs/dna/rules/reference#off-grid-spacing).
 
 ---
 
@@ -82,9 +112,12 @@ dna resolve "#2E7D32"        # color → token name
 dna resolve "rgb(46,125,50)" # same color, same answer
 dna resolve 16px             # length → token(s)
 dna resolve 1rem
+dna resolve "Alpha Sans"     # font family → fonts entry (needs a fonts block)
 ```
 
 Given a color (hex or `rgb()`/`rgba()` — equivalent inputs resolve identically) or a length, it prints the matching identity token name(s) labeled by axis. A value that sits on **multiple scales** (e.g. both a spacing step and a radius step) reports **all** of them, never just one.
+
+A negative length is looked up on the spacing axis by magnitude (`dna resolve -13px` answers as `13px` does). An `em` length is not converted: `dna resolve 1.5em` prints `✗ '1.5em' is not a recognizable colour or length value.` and exits `1`. When the identity has a `fonts` block, one font family name resolves on the `font` axis; a generic family is answered as always legal.
 
 **Tri-state and honest:**
 - A well-formed value that isn't in your identity prints **"not a token"** — no green tick
@@ -104,12 +137,15 @@ dna allow spacing 18px --why "hero optical adjustment"
 dna allow radius 10px --as chip --why "marketing cards"
 dna allow color "#1DA1F2" --as twitter --why "brand-mandated embed"
 dna allow type 15px --why "legacy article body"
+dna allow font "Gamma Serif" --why "editorial pull quotes"
 ```
 
 - Takes effect on the next `dna check` immediately — no `dna start` re-run, no hand-editing YAML
-- `--why` is **required**; `--as <name>` names the value on every axis (required for `radius` and `color`; `type` and `spacing` default to `step-<px>`). A name that already holds a different value is refused — exit `1`, nothing written
+- `--why` is **required** and takes the real reason — an empty one, and the placeholder a finding prints (`--why "…"`, or `...`), are refused with nothing written. `--as <name>` names the value on every axis (required for `radius` and `color`; `type` and `spacing` default to `step-<px>`). A name that already holds a different value is refused — exit `1`, nothing written
 - Stamps provenance and appends the decision to `.dna/decisions.jsonl`
 - A value that is already on its axis but not adopted — a theme step, an extracted step, a declared or observed colour — is recorded as adopted (`✓ recorded as adopted`). Only a value an adopted entry already holds is a no-op
+- A value adopted with `dna allow spacing <px>` is legal in grid mode as well as scale mode, in declarations and classes, and for its negative (`dna allow spacing 10` settles `margin: -10px`)
+- `font` is the fifth axis (0.2.21). It needs the identity to have a `fonts` block — without one it writes nothing and says to run `dna start --force` first — and it refuses a generic family or a whole stack
 - **Survival across re-extraction:** adoptions survive `dna start --force` on all four axes, value and provenance intact. One the fresh scan no longer finds in source is kept and annotated as not seen by the static scan, never silently dropped
 
 ---
@@ -262,6 +298,41 @@ dna doctor --json
 
 Each line is `ok`, `warn`, `missing`, or `unknown`, with the one fix command where there is one. It covers the identity (present, tracked in git, staleness, duplicate keys), the agent-instruction block, the pre-commit hook, MCP registration in `.mcp.json`, a CI step running `dna check`, which `dna` binary would run, and the active rule table. A `theme-config` line appears only when a `tailwind.config.*` could not be loaded or was matched but not read — to name the error, `dna doctor` executes that config.
 
+**Checks added in 0.2.21.** Each line is present only when it applies, and none changes an exit code or a `dna check` finding. If you parse the output, use `--json`.
+
+| Line | Present when | What it says |
+|---|---|---|
+| `unreviewed-values` | The identity holds values `dna start` recorded from usage that nobody adopted and that are not conformant | Always `warn`. One row per value, most used first, with where it is used now and the `dna allow` command that keeps it |
+| `identity-health` | The recorded identity has a health note, or the config sets `identityHealth` | Notes on the shape of the identity: type steps within 1px of another or more than 8 steps (with a suggested fold), text under 12px, a colour with more than 3 translucent levels or two within 0.02, more than 3 font families |
+| `unscanned-styles` | A style-bearing file is neither checked nor a source for the identity, or the config sets `unscannedStyles` | Names the files — HTML pages, email templates, stylesheets outside `includePaths` — that `dna check` does not lint and `dna start` does not read |
+| `contrast` | The identity has a hand-written `pairs` block | `warn` while a pair is below its WCAG threshold, is not checked, or the block is malformed; `ok` when every pair passes |
+| `token-scopes` | The config sets `tokenScopes` | Each `prefer` entry and how many declarations it matches; `warn` for an entry that matches none, a malformed key, or an identity older than the key |
+| `scan-paths` | An `includePaths` or `excludePaths` entry cannot work | Always `warn`. Names each entry that is ignored, outside the project, does not exist, or sits under an exclude entry |
+
+**Settling an unreviewed value.** Keep it with the `dna allow` command on its row, or remove its usage and run `dna start --force`. A value also leaves the list when every usage carries a `ds-lint-ignore` for the rule that flags it, or when that axis's rule is `off`. dna never edits or deletes these entries.
+
+**Acknowledging a health note or an unscanned file.** Both are acknowledged in `ds-lint.config.json`, with a reason — an entry without a reason acknowledges nothing:
+
+```json
+{
+  "identityHealth": {
+    "minTextSize": 11,
+    "acknowledge": [
+      { "id": "alpha-cluster:#112233:0.08,0.2,0.35,0.5", "reason": "overlay ramp, four steps by design" }
+    ]
+  },
+  "unscannedStyles": {
+    "acknowledge": [
+      { "path": "emails/**", "reason": "email markup, inline styles by necessity" }
+    ]
+  }
+}
+```
+
+The `id` is the one printed under the note; `path` is a file or a glob. `identityHealth` also holds the thresholds (`typeStepGap` 1, `maxTypeSteps` 8, `minTextSize` 12, `maxAlphaLevels` 3, `alphaGap` 0.02, `maxFontFamilies` 3); one that differs from its default is stated under the doctor line. When every note or file is acknowledged the line is `ok`. To have an unscanned file checked instead, put it under `includePaths` — dna reads stylesheets and JS/TS, not markup.
+
+**Contrast pairs.** `pairs:` is a list you write by hand in `.dna/identity.yaml`, naming the text/background pairs that must stay readable. dna never guesses a pair and never writes one. See [Design Identity → Contrast pairs](/docs/dna/concepts/identity#contrast-pairs).
+
 Reads only — writes nothing.
 
 ---
@@ -274,5 +345,7 @@ Start the standalone MCP server. See [MCP Overview](/docs/dna/mcp/overview).
 dna mcp
 dna mcp --cwd=/path/to/project
 ```
+
+The project a tool call runs on is chosen in this order: the tool's own `cwd` argument, then `--cwd`, then the client's first workspace root, else the server's working directory. Since 0.2.21 the workspace root is asked for only if the client declared the `roots` capability, and a call waits at most 3 seconds for the answer (it could wait 60 s before), then runs on the server's working directory and says so in the result.
 
 The server re-reads a `tailwind.config.*` whose contents changed since it last loaded it — no restart needed — and exits on its own once its client has gone (stdin closed, no call in flight).

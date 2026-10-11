@@ -22,7 +22,7 @@ The `dna` CLI provides thirteen commands. Three are the main workflow (`start`, 
 | [`dna figma diff`](/docs/dna/cli/commands#dna-figma-diff) | Advisory structural change detector: committed frame dump vs a fresh one |
 | [`dna hook install`](/docs/dna/cli/commands#dna-hook-install) | Install a pre-commit hook that runs `dna check` |
 | [`dna agent-block`](/docs/dna/cli/commands#dna-agent-block) | Insert or refresh the agent-instruction block in `CLAUDE.md` / `AGENTS.md`, without re-extracting |
-| [`dna doctor`](/docs/dna/cli/commands#dna-doctor) | One-screen integration status: identity, hook, agent block, MCP, rules, theme config |
+| [`dna doctor`](/docs/dna/cli/commands#dna-doctor) | One-screen integration status: identity, hook, agent block, MCP, rules, theme config — plus unreviewed values, identity health, unscanned styles and contrast |
 | `dna mcp` | Start the MCP server (see [MCP Overview](/docs/dna/mcp/overview)) |
 
 ## Global flags
@@ -64,3 +64,14 @@ DNA reads `ds-lint.config.json` at the project root. A minimal config:
 ```
 
 `dna start` writes this file automatically if none exists.
+
+Keys added in 0.2.21 — all optional, and nothing changes until you write them:
+
+| Key | What it does |
+|---|---|
+| `rules["off-grid-spacing"].exceptions` | Spacing values that are legal whatever the grid says. Default `[0, 1, 2]`; `[]` restores strict divisibility |
+| `tokenScopes.prefer` | Names which selector or at-rule context is canonical for a custom property declared with more than one value, e.g. `{ "prefer": [":root", ".app"] }` — a later entry overrides an earlier one. Without the key the last declaration is read. Values change only on the next `dna start --force` |
+| `identityHealth` | Thresholds for `dna doctor`'s `identity-health` notes, and `acknowledge: [{ "id", "reason" }]` to keep a note |
+| `unscannedStyles` | `acknowledge: [{ "path", "reason" }]` to leave a file out of `dna doctor`'s `unscanned-styles` list |
+
+`includePaths` and `excludePaths` are lists of literal paths relative to the project root — a directory or a single file, not patterns. Since 0.2.21 `excludePaths` applies to `dna start` as well as `dna check`. See [Commands → dna doctor](/docs/dna/cli/commands#dna-doctor) for acknowledging.

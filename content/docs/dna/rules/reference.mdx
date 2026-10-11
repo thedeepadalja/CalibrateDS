@@ -62,21 +62,25 @@ Flags spacing values that don't land on the extracted grid unit. If your grid is
 - `padding: 6px` on a 4px grid
 - `margin-top: 10px` on an 8px grid
 - Tailwind classes like `p-[13px]` or `gap-[6px]`
+- Since 0.2.21, **every value of a multi-value declaration**: each length of `padding`, `margin`, `gap`, `inset` and their per-side and logical longhands in `.css` / `.scss` / `.less`, and of the keys `padding`, `margin`, `gap`, `rowGap`, `columnGap`, `inset` in a JS/TS style object, is checked on its own — one finding per distinct off-grid value. 0.2.20 read a declaration only when its whole value was one length
+- Negative values, like positive ones (`margin: -3px` is off-grid, `-4px` is not)
 
 **Does not flag:**
-- Values of `0`
-- `1px` border-like values (configurable)
+- The `exceptions` — `0`, `1` and `2` by default: hairlines and the half-step, matched on magnitude and on the px value (`1px`, `-2px`, `0.125rem`, `p-0.5`)
+- A value you adopted with `dna allow spacing <px> --why "…"`, and its negative
+- `em` lengths — an `em` is relative to a font size dna does not know, so it is not converted to px and raises no finding on any axis. In `padding: 0.5em 13px` the `13px` is still checked. `rem` is read at 16px
+- `auto`, percentages, keywords, `var()`, and anything inside `calc()` / `min()` / `max()` / `clamp()` or a preprocessor expression
 - Values in `excludePaths`
 
 **Example finding:**
 ```
-off-grid-spacing  error
-  src/components/Card.module.css:34
-  padding: 6px
-  hint: nearest grid values are 4px, 8px
+ERROR  off-grid-spacing  src/card.css:3  padding: 13px 15px (13px) → not a multiple of 4; to keep it: dna allow spacing 13 --why "…"
+ERROR  off-grid-spacing  src/card.css:3  padding: 13px 15px (15px) → not a multiple of 4; to keep it: dna allow spacing 15 --why "…"
 ```
 
-**Fix:** Round to the nearest grid multiple.
+Every finding ends with its keep step. A value a declaration repeats (`margin: 7px 8px 7px`) is reported once.
+
+**Fix:** Round to the nearest grid multiple — or, when the value is a decision, record it with `dna allow spacing <px> --why "<reason>"`.
 
 ```css
 /* before — 4px grid */
@@ -86,13 +90,19 @@ padding: 6px 10px;
 padding: 8px 12px;
 ```
 
+**`exceptions`.** Default `[0, 1, 2]`. Override per project; `[]` restores strict divisibility. A rule entry that does not mention the key keeps the default.
+
+```json
+"off-grid-spacing": { "severity": "error", "exceptions": [] }
+```
+
 **Modes.** By default the rule checks **grid divisibility, not scale membership**: at `grid: 4`, `p-11` (44px) passes because `44 % 4 === 0`, even if 44 was never a declared step. Opt into strict membership with `mode: "scale"`:
 
 ```json
 "off-grid-spacing": { "severity": "error", "mode": "scale", "scale": [4, 8, 12, 16, 24, 32] }
 ```
 
-In scale mode a value must be an exact member of the declared array. The array resolves from (most specific wins): the rule config's own `scale`, else the identity's `scales.spacingScale` (written by `dna start` when your `tailwind.config.*` declares a real `theme.spacing`). If `mode: "scale"` is set but neither source resolves, the rule falls back to the grid check rather than silently going permissive.
+In scale mode a value must be an exact member of the declared array — plus the `exceptions` and your adopted values, and the negative of a scale step is on the scale (`-mt-2` with 8 on the scale). The array resolves from (most specific wins): the rule config's own `scale`, else the identity's `scales.spacingScale` (written by `dna start` when your `tailwind.config.*` declares a real `theme.spacing`). If `mode: "scale"` is set but neither source resolves, the rule falls back to the grid check rather than silently going permissive.
 
 ---
 
@@ -178,6 +188,36 @@ Works with shadcn/ui HSL-channel tokens too — a hex that resolves to a corrobo
 **Severity:** warning (typical)
 
 Flags a spacing/size value that is on-grid but should be one of the declared scale steps — the advisory companion to `off-grid-spacing`'s `mode: "scale"`. Where a declared scale exists (`scales.spacingScale` in the identity, or the rule config), values between steps are nudged toward the nearest real step.
+
+---
+
+## font-family-allowlist
+
+**Severity:** warning (default) · since 0.2.21
+
+Flags a font usage whose family is not in the identity's `fonts` block. Only the **primary** family of a stack counts — the first name that is not generic. Fallbacks and generic keywords (`sans-serif`, `system-ui`, …) are never flagged.
+
+**Inert without the block.** The rule runs only when `.dna/identity.yaml` has a `fonts:` key. An identity written before 0.2.21 has none, so nothing changes on upgrade; the first `dna start --force` that finds a family writes the block, and the next `dna check` announces the rule once, like any newly running default.
+
+**What it reads:**
+- `font-family`, the `font` shorthand, and `@font-face` in `.css` / `.scss` / `.less` / `.pcss`
+- Custom properties a font usage or the theme references — `font-family: var(--font-sans)` is never a finding; the family is judged where `--font-sans` is declared
+- `fontFamily: '…'` string literals in JS/TS objects, named imports from `next/font/google`, and `font-['Alpha_Sans']` / `font-[family-name:…]` classes
+
+**Not read, and never guessed:** font `<link>` tags and any HTML, `@import url(…)`, SCSS `$variable` / LESS `@variable`, `next/font/local`, and a `fontFamily` value that is not a string literal. A family loaded only one of those ways is not in the block and is not flagged.
+
+**Example finding:**
+```
+warn   font-family-allowlist src/app/layout.tsx:2  import { Gamma_Serif } from "next/font/google" → "Gamma Serif" is not one of your font families; to keep it: dna allow font "Gamma Serif" --why "…"
+```
+
+**Fix:** Use a family the identity records, or keep the new one:
+
+```bash
+dna allow font "Gamma Serif" --why "editorial pull quotes"
+```
+
+To turn the rule off: `"font-family-allowlist": { "severity": "off" }`. To gate on it: `"severity": "error"`.
 
 ---
 

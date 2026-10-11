@@ -93,6 +93,32 @@ dna allow radius 10px --as chip --why "marketing cards"
 
 `dna allow` writes the value into `identity.yaml`'s enforced section with provenance, and appends the decision — including your `--why` — to the same `.dna/decisions.jsonl` ledger that records authority flips. The next `dna check` accepts it immediately. See [Commands → dna allow](/docs/dna/cli/commands#dna-allow) for survival semantics across `dna start --force`.
 
+## Font families
+
+Since 0.2.21, `dna start` records the font families a codebase uses in a top-level `fonts` block:
+
+```yaml
+fonts:
+  alpha-sans: { value: "Alpha Sans", from: code, at: 2026-10-10 }   # declared · seen 12×
+  beta-mono: { value: "Beta Mono", from: code, at: 2026-10-10 }   # seen 3× in usage — REVIEW: keep or drop
+```
+
+A family is **declared** when a custom property, a theme key, or an `@font-face` names it, and observed otherwise. Either way it is in the list and legal. An identity written before 0.2.21 has no block, and a plain `dna start` does not add one — `dna start --force` does. Once the block exists, [`font-family-allowlist`](/docs/dna/rules/reference#font-family-allowlist) warns on a family that is not in it.
+
+## Contrast pairs
+
+`pairs:` is the one block you write by hand. It names the text/background pairs that must stay readable, and `dna doctor` measures each against WCAG 2.x AA. dna never guesses a pair from names, and never writes one.
+
+```yaml
+pairs:
+  - { fg: ink, bg: paper, use: text }
+  - { fg: muted, bg: paper, use: text, min: 3.5, reason: "captions, 18px and up" }
+```
+
+`fg` / `bg` are `palette` names; `use` is `text` (4.5:1), `large-text` (3:1) or `ui` (3:1). `min` replaces the threshold, and a `min` below the standard needs a `reason`. The `contrast` check in `dna doctor` is absent without the block, `warn` while a pair is below its threshold, cannot be measured, or the block is malformed, and `ok` when every pair passes — the exit code never changes, and nothing is added to `dna check`.
+
+Only hex, `rgb()` / `rgba()` and `hsl()` / `hsla()` are computed. A pair is named **not checked**, with the reason, when a name is not in the palette, a form is not converted (`oklch()`, `color-mix()`, `var()`, relative colours), or the background is translucent. `dna start --force` writes the block back exactly as typed.
+
 ## How the loader works
 
 `dna check` and all MCP tools prefer `.dna/identity.yaml` when present, then fall back to `ds-lint.config.json`, then return null (no identity → the seed message, exit 0, zero writes).

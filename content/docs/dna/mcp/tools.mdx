@@ -7,6 +7,8 @@ description: "Complete reference for all six DNA MCP tools."
 
 All tools are detector-only — they report, never write source, config, or anything outside `.dna/`. The calling agent uses the findings to make its own edits with its own tools.
 
+**Which project a call runs on.** The project root is chosen in this order: the tool's own `cwd` argument, then `--cwd`, then the client's first workspace root, else the server's working directory. The workspace root is asked for (`roots/list`) only if the client declared the `roots` capability, and a call waits at most 3 seconds for the answer — then it runs on the server's working directory. A client that answers later is not lost: the next call uses its root. When a result was produced on the server's working directory because a roots-declaring client gave no usable root, it carries one extra text item that names the directory and says why (no answer, an error, no roots, or a root that is not a local path), so a pass is never silently about the wrong project.
+
 ---
 
 ## dna_check
@@ -43,6 +45,14 @@ Run DNA's design-system conformance check.
 ```
 
 The payload also folds in the optional `render` / `figma` sub-checks (rendered conformance, structural manifests) when those peers are installed and configured — matching the CLI's own `dna check` behavior. At most 1,000 findings per severity are returned; a larger run carries `findingsTruncated` (the omitted counts, plus the `.dna/log.jsonl` run that holds every finding), and the summary still counts everything. It may include a `staleness` note when the identity is older than recent commits that touched checked source.
+
+Three more fields are present only when they apply, and never affect `status`:
+
+| Field | Shape | Present when |
+|---|---|---|
+| `unreviewedValues` | `{ total, counts, summary }` | The identity holds unreviewed values — values `dna start` recorded from usage that nobody adopted. A count only; `dna_doctor` has the list. The count is the same in a diff run as in an audit. |
+| `offGridTopValues` | `{ findings, covered, values: [{ px, count }], summary }` | The run has at least 10 `off-grid-spacing` findings and its three most frequent values account for at least half of them. |
+| `identityUnreadValues` | — | A value typed by hand into the identity has no px reading (`"50%"`, `"1.5em"`) — the entry legalises nothing. |
 
 **When to call it:** After editing any design-relevant file (styles, tokens, component markup). The cooperation convention in `CLAUDE.md`/`AGENTS.md` instructs agents to call this automatically.
 
@@ -172,7 +182,20 @@ One-screen integration status — the same checks `dna doctor` prints, as struct
 
 `status` is `ok`, `warn`, `missing`, or `unknown`; `fix` names the one command for a `warn` / `missing` line. The `identity` check carries `duplicateKeys` when a key is written twice in one block, and a `theme-config` check is present only when a `tailwind.config.*` could not be loaded or was matched but not read (`themeConfigsNotRead`).
 
-**When to call it:** To confirm dna is wired into a project — hook, agent block, MCP registration — before relying on it.
+Since 0.2.21, six more checks can appear. Each is present only when it applies, and each carries its data on the check:
+
+| Check `id` | Present when | Status | Data on the check |
+|---|---|---|---|
+| `unreviewed-values` | The identity holds unreviewed values | always `warn` | `unreviewedValues: { total, counts, ignored, values: [{ axis, value, entry, count, why, keep, sites, ignored, bare, files, firstUse }] }` |
+| `identity-health` | The identity has a health note (type scale shape, small text, alpha clusters, font families), or the config sets `identityHealth` | `warn` or `ok` | `identityHealth: { configured, thresholds, overridden, notes, acknowledged, problems, alphaSkipped }` |
+| `unscanned-styles` | A style-bearing file is neither checked nor a source for the identity, or the config sets `unscannedStyles` | `warn` or `ok` | `unscannedStyles: { configured, source, gitError, unreadableDirs, projectFiles, candidates, examined, notExamined, limits, files, groups, notRead, acknowledged, problems }` |
+| `contrast` | The identity has a `pairs` block | `warn` or `ok` | `contrast: { pairs, problems, counts }` |
+| `token-scopes` | The config sets `tokenScopes` | `warn` or `ok` | `tokenScopesUnmatched`, `tokenScopesProblems`, `tokenScopesStale` |
+| `scan-paths` | An `includePaths` or `excludePaths` entry cannot work | always `warn` | `scanPathProblems` |
+
+`summary.warn` rises with each `warn` check. All of these are advisory — see [Commands → dna doctor](/docs/dna/cli/commands#dna-doctor) for what each one means and how to settle it.
+
+**When to call it:** To confirm dna is wired into a project — hook, agent block, MCP registration — before relying on it, and to list the unreviewed values a `dna_check` only counts.
 
 ---
 
@@ -204,5 +227,7 @@ Preview what `dna start` would extract and write — WITHOUT writing anything to
   "families": { "allowed": [] }
 }
 ```
+
+`skipped` (`{ count, byReason, files: [{ file, reason, detail }] }`) names everything the extraction looked at and did not put in the draft; an observed colour it could not name carries `ignored` when a `ds-lint-ignore` already covers some of its sites. `redefinedTokens` lists every custom property declared with more than one value. When the config sets `tokenScopes`, the payload carries a `tokenScopes` block (`{ prefer, problems, unmatched, outsidePreferred }`) and each `redefinedTokens` row a `reason` (`"tokenScopes.prefer"` or `"last-declared"`).
 
 **When to call it:** To show a user what `dna start` is about to set up before they run it themselves. `dna start` (CLI, user-initiated) is the only thing that actually writes.
