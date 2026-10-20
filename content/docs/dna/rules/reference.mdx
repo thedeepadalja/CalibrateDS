@@ -26,6 +26,12 @@ Flags raw color literals that fall inside the palette hue ranges but aren't expr
 
 **One literal, one finding.** A Sass-style `rgba(#abc, .5)` is a single finding on the call; its hex argument is not reported separately.
 
+**One colour, every opaque spelling** (since 0.2.23, from 0.2.22). An arbitrary class that spells a palette colour as opaque `rgb()` / `rgba()` (whole-number channels, commas or spaces, alpha 1 or 100%), `#rrggbbff` or `#rgbf` is a [`prefer-token-class`](#prefer-token-class) **warning** naming the token, not an error; in a declaration it is no finding (`prefer-token` is off by default). Translucent spellings and fractional channels are never the opaque colour and keep their error.
+
+**Relative colours** (`rgb(from #123456 r g b)`) are computed, never a palette value. Each declaration holding one gets one `relative-color-syntax` line, in every position, and no `color-family-allowlist` finding, on the relative colour or its origin. These lines never change the exit code.
+
+**Comments inside a colour.** Since 0.2.23 a CSS comment inside a colour function in `.css`, `.scss` or `.less` (`hsl(/*x*/ 120 50% 50%)`, inside a gradient stop) no longer hides the value: it is read exactly as the comment-free spelling. Printed values keep the comment as written.
+
 **Does not flag:**
 - Values in `:root` where tokens are defined
 - `transparent`, `currentColor`, `inherit`
@@ -102,7 +108,7 @@ padding: 8px 12px;
 "off-grid-spacing": { "severity": "error", "mode": "scale", "scale": [4, 8, 12, 16, 24, 32] }
 ```
 
-In scale mode a value must be an exact member of the declared array — plus the `exceptions` and your adopted values, and the negative of a scale step is on the scale (`-mt-2` with 8 on the scale). The array resolves from (most specific wins): the rule config's own `scale`, else the identity's `scales.spacingScale` (written by `dna start` when your `tailwind.config.*` declares a real `theme.spacing`). If `mode: "scale"` is set but neither source resolves, the rule falls back to the grid check rather than silently going permissive.
+In scale mode a value must be an exact member of the declared array — plus the `exceptions` and your adopted values, and the negative of a scale step is on the scale (`-mt-2` with 8 on the scale). The array resolves from (most specific wins): the rule config's own `scale`, else the identity's `scales.spacingScale` (written by `dna start` when your `tailwind.config.*` declares a real `theme.spacing`, or, since 0.2.23, from the spacing tokens of a [design token file](/docs/dna/concepts/identity#design-token-files-dtcg)). If `mode: "scale"` is set but neither source resolves, the rule falls back to the grid check rather than silently going permissive.
 
 ---
 
@@ -181,6 +187,8 @@ The Tailwind counterpart to `prefer-token`: flags an arbitrary color class (`bg-
 
 Works with shadcn/ui HSL-channel tokens too — a hex that resolves to a corroborated `--primary` downgrades to this rule naming the token.
 
+A colour several tokens hold names them all, sorted: `use one of your palette tokens ("a", "b", …)`, the first five then `… and N more`. An opaque re-spelling of a palette colour in an arbitrary class (`bg-[#2e7d32ff]`, or an opaque `rgb()`) is this warning, not a `color-family-allowlist` error. After `dna allow radius <px> --as <name>`, an arbitrary `rounded-[<px>]` is this warning too (`use the "<name>" radius token`).
+
 ---
 
 ## prefer-scale-step
@@ -250,6 +258,8 @@ ghost-tokens  warning
 **Fix:** Either add `--accent-muted` to your `:root` token definitions, or change the reference to an existing token.
 
 > A token used **only** via `hsl(var(--x))` composition (the shadcn convention) counts as referenced — it is never falsely reported as unused.
+
+Since 0.2.23, `var(/*x*/--name)` is read as `var(--name)`, so a comment there no longer hides a reference. A token declared in a [design token file](/docs/dna/concepts/identity#design-token-files-dtcg) is not a CSS custom property: `ghost-tokens` never reports it, and a `var(--color-brand-primary)` in source is not taken as a use of it.
 
 ---
 

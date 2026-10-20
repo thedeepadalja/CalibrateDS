@@ -43,13 +43,13 @@ All six tools are **detector-only** — they never write source, config, or anyt
 
 ## Cooperation convention
 
-When `dna start` runs on a project, it auto-writes a short instruction block into that project's `CLAUDE.md` / `AGENTS.md`:
+When `dna start` runs on a project, it proposes a short instruction block for that project's `CLAUDE.md` / `AGENTS.md`, written on a yes at its prompt, with `dna start --yes`, or by `dna agent-block` (a non-interactive `dna start`, such as one an agent runs, only prints it):
 
 > Before creating a new component, call `dna_inventory` and `dna_similar`.  
 > Before writing a raw value pulled from a design/frame, call `dna_resolve` — author with the token instead of a literal.  
 > After editing a design-relevant file, call `dna_check`.
 
-This means a coding agent picks up the convention automatically on its first read of the project instructions — no manual step from the human. The pre-commit hook (`dna hook install`) is the real backstop; the MCP convention is cooperative enforcement on top.
+Once the block is in place, a coding agent picks up the convention automatically on its first read of the project instructions. The pre-commit hook (`dna hook install`) is the real backstop; the MCP convention is cooperative enforcement on top.
 
 ---
 

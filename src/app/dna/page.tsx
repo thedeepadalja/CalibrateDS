@@ -146,7 +146,7 @@ const STEPS = [
     n: '03',
     title: 'Cooperate',
     lead: 'Your AI IDE calls dna on its own initiative.',
-    desc: 'dna mcp exposes five detector-only tools, and dna start writes the convention into your CLAUDE.md / AGENTS.md: check the inventory before building, resolve values before writing literals, check after every design-relevant edit. The pre-commit hook stays the backstop.',
+    desc: 'dna mcp exposes five detector-only tools, and dna start proposes the convention for your CLAUDE.md / AGENTS.md, written on your yes: check the inventory before building, resolve values before writing literals, check after every design-relevant edit. The pre-commit hook stays the backstop.',
     code: '$ claude mcp add dna -- dna mcp\n\nyou: "add a hover state"\nAI:  [dna_resolve #B68D42 → --brand]\nAI:  "using var(--brand)"',
   },
 ];
@@ -218,7 +218,7 @@ export default function DNAPage() {
           >
             <motion.div className={styles.versionChip} variants={rise}>
               <span className={styles.versionDot} />
-              @calibrate-ds/dna · v0.2.21
+              @calibrate-ds/dna · v0.2.23
             </motion.div>
 
             <motion.h1 className={styles.headline} variants={rise}>

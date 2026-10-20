@@ -13,6 +13,7 @@ Extract a design identity from the current codebase and write `.dna/identity.yam
 dna start           # extract identity
 dna start --force   # re-extract over an existing identity.yaml
 dna start --all     # print every row of the lists that are cut short
+dna start --yes     # also make every proposed change outside .dna/ without asking (-y)
 ```
 
 Reads every stylesheet `dna check` lints — `.css`, `.scss`, `.less`, `.pcss` — so a value used only in a preprocessor file still reaches the identity. `dna start`, `dna check`, `dna doctor` and `dna similar` share one scope: `dna check` lints exactly the files `dna start` reads. Since 0.2.21 that means **`excludePaths` applies to `dna start` too** — a file under an excluded path contributes nothing to the identity — and `node_modules` is never a source. A `tokenSources` file under an excluded path is still read for its token definitions.
@@ -25,13 +26,26 @@ Reads every stylesheet `dna check` lints — `.css`, `.scss`, `.less`, `.pcss` �
 - The spacing grid unit — spacing is observed by magnitude, from every value of a multi-value declaration (`margin: -3px 4px` is usage of the 3 and 4 steps); a negative step and `0` are never written
 - Radius scale and idioms
 - Font families — a top-level `fonts` block, each family marked declared or observed (see [`font-family-allowlist`](/docs/dna/rules/reference#font-family-allowlist))
+- Since 0.2.23, W3C design token (DTCG) files — a `.json` or `.tokens` file in `tokenSources` is read as one: colours, radii, type sizes, spacing steps and font families (see [Design Identity → Design token files](/docs/dna/concepts/identity#design-token-files-dtcg))
 
 An `em` length is not converted to px on any axis: it is relative to a font size dna does not know, so `dna start` records no entry for it. `rem` is read at 16px, and px values are rounded to at most 2 decimals.
 
+A comment inside a colour function (`rgb(/*a*/from #a1b2c3 r g b)`, `hsl(/*x*/ 120 50% 50%)`) no longer hides the colour: since 0.2.23 it is read exactly as the comment-free spelling, and `var(/*x*/--name)` counts as a use of `--name`. A JS/TS file dna could not read (no usable TypeScript) or could not parse is named under one headline line, and the run prints `⚠ identity created` instead of `✓`.
+
 **What it writes:**
-- `.dna/identity.yaml` — the identity with per-value provenance
-- `ds-lint.config.json` — a starter lint config (if none exists)
-- An instruction block in `CLAUDE.md` / `AGENTS.md` (if present) telling AI IDEs to call the MCP tools on their own initiative — inventory/similar before building, resolve before writing raw values, check after design-relevant edits
+- `.dna/identity.yaml` — the identity with per-value provenance. Always written (an existing one only with `--force`)
+- Nothing else without your say-so. Since 0.2.23, every change outside `.dna/` is a **proposal**: the starter `ds-lint.config.json` (when there is none), `inventory.dirs` added to an existing config, the instruction block in `CLAUDE.md` / `AGENTS.md` telling AI IDEs to call the MCP tools on their own initiative (inventory/similar before building, resolve before writing raw values, check after design-relevant edits), and the two `.gitignore` lines for `.dna/log.jsonl` and `.dna/state.json`
+
+**How it asks.** The identity is written and reported first; then:
+- **In a terminal** (stdin and stdout both a TTY), each proposed change is shown — the file, whether it is created or edited, and the exact `-` / `+` lines — followed by one `[y/N]` question per file. The default is No: only `y` or `yes` writes, and Enter or any other answer writes nothing and the run carries on. Ctrl-D or Ctrl-C at a question leaves that file and every one after it unchanged (`(input closed)`), exit `0`. The summary names the command that applies each change you declined
+- **Not in a terminal** (CI, an agent's shell, `dna start | cat`), nothing outside `.dna/` is written and nothing waits for input. The run prints `not changed — N proposed change(s) outside .dna/`, then each change in full with an `apply:` line, and exits `0`
+- **`--yes` / `-y`** makes every proposed change without asking. `--yes=0` leaves the flag off
+
+> **For CI, agents and scripts, use `--yes`.** A non-interactive `dna start` no longer writes the agent block, the `.gitignore` lines or the starter config: it only prints them. A script that relied on those writes must add `--yes` (or `-y`). `dna start --force --yes` re-extracts and makes every proposed change in one command; for the agent block alone, run `dna agent-block`.
+
+A plain `dna start` over an existing identity proposes only config changes — the starter config when there is no config file, or `inventory.dirs` for a config that lacks it. The agent block and `.gitignore` lines are proposed only on a run that writes the identity (the first run, or `--force`). A file that already has the proposed content is not written, and its mtime does not move (`already up to date`). If you edit a file while its question is open, dna does not overwrite it: it says so and prints the command that applies the change to the file as it is now. The `inventory.dirs` change inserts only that key, keeping the file's indentation, line endings and key spacing.
+
+While a project has no `ds-lint.config.json`, every `dna start` (a re-run and `--force` included) discovers sources the way a first run does and proposes the starter config again. Until a config file exists, `dna check` uses the built-in defaults, and the proposal line says so.
 
 > **An existing `identity.yaml` is never overwritten without `--force`.** It is a record, not derived output — re-extraction without `--force` leaves the recorded history intact.
 
@@ -49,15 +63,24 @@ Since 0.2.21, the first `--force` changes more of an identity than it did. Nothi
 - **a hand-written `pairs:` block is kept as typed** (0.2.20 dropped it as an unread line). The first `--force` can move it to after `intent:`
 - **values from excluded paths leave the identity**, and with `tokenScopes.prefer` set, custom-property values are re-read from the preferred scope
 
+Since 0.2.23 (including what 0.2.22, never published, changed), the first `--force` after upgrading can also:
+- **merge spellings of one opaque colour.** Observed entries that spell the same opaque colour differently (`#0a0a0b`, `rgb(10 10 11)`, `#0A0A0Bff`) become one entry, the most frequent spelling stored and the others named as `(also written …)`. Observed entries that duplicated a declared colour are removed and named. A hex ↔ `rgb()` re-spelling is a reformat, not a new value
+- **remove values that came only from a relative colour** (`rgb(from …)`), named in the diff. An adopted relative colour is kept, legalises nothing, and is annotated "delete it"
+- **rename tied colours.** Observed colours used equally often are now named in colour-value order, lowest hex first, on every filesystem (before, they followed the order files were read in). The diff names each rename (`~ blue: value #3355cc → #2244aa — #3355cc is now blue-2 (renamed)`). Commit it once; adopted, declared and hand-recorded entries are never renamed. A first `dna start` with no identity can also name two tied colours the other way round from earlier versions
+- **record theme sections written as functions.** A `tailwind.config.*` section written as a function (`spacing`, `fontSize`, `colors`, `fontFamily`, base or `extend`) is evaluated the way Tailwind 3 does; one dna cannot evaluate exactly is named `theme-section-not-read`, and an existing identity keeps its values, carried forward and flagged
+- **keep the file's form.** A CRLF or CR-only file is written back with its own line endings, and a UTF-8 BOM and a missing final newline are kept. A reason holding a tab, newline or backslash round-trips exactly
+
 A second `--force` reports "identity unchanged".
 
-**`--all`.** Several lists are cut at 8 rows and end in `… and N more`: redefined custom properties, the `--force` diff per kind, and the `tokenScopes` "declared in no preferred scope" line. `dna start --all` prints every row — over an existing identity that is `dna start --force --all`. It changes what is printed, never what is written. Give `--all` on the run itself: a `--force` run has already replaced the identity, so repeating it shows "identity unchanged" and no rows.
+**`--all`.** Several lists are cut at 8 rows and end in `… and N more`: redefined custom properties, the `--force` diff per kind, the `tokenScopes` "declared in no preferred scope" line, and (since 0.2.23) each group of design tokens not recorded. `dna start --all` prints every row — over an existing identity that is `dna start --force --all`. It changes what is printed, never what is written. Give `--all` on the run itself: a `--force` run has already replaced the identity, so repeating it shows "identity unchanged" and no rows.
 
 **Pointer lines.** When an identity is written, `dna start` prints ``ℹ N identity health notes — run `dna doctor` `` and ``ℹ N style-bearing files are not checked — run `dna doctor` `` when there is something unacknowledged to see. See [dna doctor](#dna-doctor).
 
 > If a `tailwind.config.*` cannot be loaded (dependencies not installed, a failing import, a syntax error), `dna start` reports it as `config-load-error` and `--force` carries the theme-sourced steps forward unverified instead of deleting them.
 >
 > dna reads **one** `tailwind.config.*` per project, as Tailwind itself does. When `tokenSources` matches several, every other match is named on a `config-not-read` line and never executed — list the one to read alone (or first) in `tokenSources`, or run dna inside the package.
+>
+> **Theme section functions** run in a worker thread since 0.2.23, so a section that loops, runs out of memory or calls `process.exit()` is named `theme-section-not-read` instead of hanging or crashing dna. A config with any function section therefore runs its top level twice per command (once in dna's thread, once, silenced, in the worker): give it no side effects, and move code that cannot run twice in one process (a server on a fixed port) or in a worker (`process.chdir()`) out of the config. A theme key dna does not read (`typography`, `boxShadow`, …) whose function throws or never returns is named once as `theme-key-fails`.
 
 ---
 
@@ -82,7 +105,17 @@ dna check --all-findings     # print every finding (default: first 1,000 errors 
 | Rendered | `--only=render` | puppeteer-core peer + Vite |
 | Manifests | `--only=manifest` | `.dna/frames/` |
 
-A `tailwind.config.*` that cannot be loaded is reported as a named `config-load-error` skip — the headline gains `1 theme config not loaded` and an otherwise clean run prints `⚠` instead of `✓`. The same goes for a config that was matched but not read (`config-not-read`, headline `N theme config(s) not read`) — dna reads one theme config per project. The `cn` and `render` steps and `dna resolve` name both cases too.
+A `tailwind.config.*` that cannot be loaded is reported as a named `config-load-error` skip — the headline gains `1 theme config not loaded` and an otherwise clean run prints `⚠` instead of `✓`. The same goes for a config that was matched but not read (`config-not-read`, headline `N theme config(s) not read`) — dna reads one theme config per project. The `cn` and `render` steps and `dna resolve` name both cases too. A theme section dna could not evaluate is named `theme-section-not-read`, with `— N theme section(s) not read` on the headline.
+
+**Design token files.** Since 0.2.23 a `.json` / `.tokens` file in `tokenSources` is read as DTCG. Two headline suffixes can turn an otherwise clean run `⚠` (the exit code does not change):
+- `N token file(s) not read` — a matched file that is not DTCG (`not-dtcg`, which names the Style Dictionary 3 / Tokens Studio legacy format as such), that does not parse (`parse-error`), that cannot be read (`unreadable`), or whose type dna has no reader for, such as a `.md`, `.png`, `.yaml` or `.sass` (`unsupported-token-source`). Narrow the glob, or take the file out of `tokenSources`
+- `N token(s) declared with conflicting values` — one token name declared with different values by two sources (`conflicting-token-value`; see [Design Identity → Design token files](/docs/dna/concepts/identity#design-token-files-dtcg))
+
+**TypeScript.** JS/TS files are read with the project's own `typescript` first, then the copy next to dna. If none can be used, every command gives one reason: ``typescript not found in this project or next to dna — run `npm i -D typescript@5` in the project (or install dna locally: `npm i -D @calibrate-ds/dna`)``. A project copy without the compiler API dna reads (TypeScript 7's shape, for example) falls back to dna's own copy, and the run says so: `project typescript 7.0.0 is not supported (requires ^5); using dna's own typescript 5.6.3`.
+
+**Write failures and large files.** A `.dna/log.jsonl`, `.dna/decisions.jsonl` or `.dna/state.json` that cannot be written, or a ledger that cannot be read, is one named `✗ ds-lint:` line and exit `1`. A stylesheet over 32 MiB is a named `parse-error` skip and is not linted: keep generated bundles out of `includePaths` / `tokenSources`. Within one run, `.dna/decisions.jsonl` gets one line per decision (a block ignore over many declarations is one line); every finding is still in the log.
+
+**Staleness.** The staleness warning counts the source commits after the identity's own commit, so an identity committed together with source is not stale. A merge counts only when a file in scope differs from all its parents. A depth-1 clone makes no staleness claim, and a deeper shallow clone says `at least N commit(s)`. When git times out while counting, the run says `staleness not checked` instead of reading as not stale.
 
 **Large runs.** `dna check` prints at most 1,000 errors and 1,000 warnings. Past that it prints how many more there are; the headline and the exit code still count everything, every finding is in `.dna/log.jsonl`, and `--all-findings` prints them all.
 
@@ -117,6 +150,10 @@ dna resolve "Alpha Sans"     # font family → fonts entry (needs a fonts block)
 
 Given a color (hex or `rgb()`/`rgba()` — equivalent inputs resolve identically) or a length, it prints the matching identity token name(s) labeled by axis. A value that sits on **multiple scales** (e.g. both a spacing step and a radius step) reports **all** of them, never just one.
 
+**One colour, every spelling** (since 0.2.23, from 0.2.22). An opaque colour resolves the same however it is written: `#336699`, `#336699ff`, `rgb(51,102,153)`, `rgb(51 102 153)` and `rgb(51 102 153 / 100%)` all name the same entries. A colour several palette entries hold names **every** one of them, sorted: `N tokens hold this value — use the one that fits the role you're setting`. A translucent spelling (`rgba(51,102,153,0.5)`, `#33669980`) is not the opaque colour and names only entries holding that translucent value, and a fractional channel is not rounded to a hex. Relative colour syntax (`rgb(from #123456 r g b)`) is answered as a computed colour with no value, exit `0`; a malformed one (an origin that is not a colour, another function's channel letters) is invalid input, exit `1`.
+
+A spacing step declared in a [design token file](/docs/dna/concepts/identity#design-token-files-dtcg) resolves to its token name: `dna resolve 16px` answers `spacing-md` when a spacing token holds 16px.
+
 A negative length is looked up on the spacing axis by magnitude (`dna resolve -13px` answers as `13px` does). An `em` length is not converted: `dna resolve 1.5em` prints `✗ '1.5em' is not a recognizable colour or length value.` and exits `1`. When the identity has a `fonts` block, one font family name resolves on the `font` axis; a generic family is answered as always legal.
 
 **Tri-state and honest:**
@@ -148,6 +185,14 @@ dna allow font "Gamma Serif" --why "editorial pull quotes"
 - `font` is the fifth axis (0.2.21). It needs the identity to have a `fonts` block — without one it writes nothing and says to run `dna start --force` first — and it refuses a generic family or a whole stack
 - **Survival across re-extraction:** adoptions survive `dna start --force` on all four axes, value and provenance intact. One the fresh scan no longer finds in source is kept and annotated as not seen by the static scan, never silently dropped
 
+Changed since 0.2.21 (0.2.22 was never published, so both arrive with 0.2.23):
+- **`color`:** an opaque re-spelling is treated as its hex — "already legal" when an adopted entry holds it, and with `--as` naming the entry that holds it, that entry is recorded as adopted (exit `0`). Relative colour syntax (`rgb(from #123456 r g b)`) is refused by name, exit `1`: it is computed, never a value
+- **`radius`:** on an observed or hand-typed radius idiom it records an adopted `scales.radius` entry instead of doing nothing
+- **`spacing`:** a `spacingScale:` line dna does not read (indented, or at column 0 outside `scales:`) is refused, naming the line, and nothing is written. Move the line under `scales:` (two spaces) or delete it, then re-run
+- **A ledger that cannot be read or written** is refused by name, exit `1`, and `identity.yaml` is not touched
+- **A re-run records a lost decision.** For an entry `dna allow` adopted that has no `allow` decision in the ledger, a re-run appends that decision (the reason held in `identity.yaml`), says so, and exits `0`
+- **`provenanceSeed`** is appended to, not rewritten. A failed append is one named line, exit `1`
+
 ---
 
 ## dna inventory
@@ -173,7 +218,16 @@ inventory — 8 component(s). Check here BEFORE building anything new.
 
 > For components, the failure mode is **ignorance, not defiance.** An AI writes a new Card because it never looked — not because it was told to. `dna inventory` is designed to be read at session start.
 
-Requires the optional `typescript` peer to parse JSX/TSX components.
+**What it reads.** `dna inventory` and `dna similar` read the library through one definition, so they cannot disagree about which files or components count. Since 0.2.23:
+- **Files:** every `.js` / `.jsx` / `.ts` / `.tsx` file under each `inventory.dirs` entry, up to 3 folders down, skipping hidden folders, `node_modules`, `dist` and `build`. A file deeper than that is named (`too-deep`), one line per file: a broad entry such as `["src"]` on a deep app prints many. Symlinked folders are followed, with a cycle guard (`symlink-cycle`, `broken-symlink`)
+- **Entries:** every exported binding whose name starts with a capital letter is listed or named as skipped. Each listed entry has a `kind`: `component` (a function, an arrow, `forwardRef(...)` / `memo(...)` / `styled(...)`, a class with a `render` method) or `re-export` (the value is another module's, e.g. `export { Badge as Pill } from 'some-ui-lib'`), shown as `Pill (re-export of Badge from some-ui-lib)`. No props are guessed for a re-export
+- **Barrels:** a relative re-export or `export * from './x'` is followed once, so an `index.ts` barrel never lists a second `Button`: the component is listed where it is written, and `--json` names the barrels in `alsoExportedFrom`
+- **Named, not listed:** `unrecognised-export` (exported and capitalised, but not a component shape: an object, an enum, a tagged template, a class with no `render`, …), `unexpanded-star-export` (`export * from 'some-ui-lib'`: name its components with `export { … } from` to list them), `star-export-cycle`, and `parse-error`. Types are not counted
+- **Dirs that read nothing:** an `inventory.dirs` entry that does not exist, is not a directory or is not a path is named (`⚠ inventory.dirs entry "src/compnents" does not exist — nothing is read from it`; `missingDirs` in `--json`)
+
+`--json` entries gain `kind`, and optionally `source`, `sourceName`, `resolvesTo`, `alsoExportedFrom`, `target` and `targetPath`; nothing is renamed or removed. The inventory can list more entries than 0.2.21 did.
+
+Components are parsed with TypeScript: the project's own copy, else the one next to dna (see [dna check → TypeScript](#dna-check)). When the project's copy cannot be used and dna's is, the output says so.
 
 ---
 
@@ -201,6 +255,10 @@ similar — 2 findings
 ```
 
 > **Both checks are advisory — exit 0, never gating.** A finding is information for a human, not a broken build.
+
+Since 0.2.23 the library is the one `dna inventory` lists, so `dna similar` matches nested files, `.ts` / `.js`, `forwardRef(...)`, `memo(forwardRef(...))` and class components (through `render`), and can report rebuilds it missed before. A `re-export` has no local shape, so a hand-rebuild of it cannot be detected; the run says so once (`ℹ N inventory component(s) are re-exports with no local shape …`). Library files are never candidates.
+
+With `--audit`, a `.dna/state.json` that cannot be written is exit `1`: the findings are still printed, followed by one named line.
 
 Configure in `ds-lint.config.json`:
 
@@ -277,13 +335,13 @@ Writes `.git/hooks/pre-commit`. A failing check blocks the commit.
 
 ## dna agent-block
 
-Insert or refresh the agent-instruction block — the same one `dna start` writes — in `CLAUDE.md` / `AGENTS.md`, without re-extracting an identity.
+Insert or refresh the agent-instruction block — the same one `dna start` proposes — in `CLAUDE.md` / `AGENTS.md`, without re-extracting an identity.
 
 ```bash
 dna agent-block
 ```
 
-Replaces only the delimited region if the block is already present, and writes nothing when it is already up to date.
+Replaces only the delimited region if the block is already present, and writes nothing when it is already up to date. It writes without asking: running it is the yes. It is the command a non-interactive `dna start` prints for the agent-block change.
 
 ---
 
@@ -308,6 +366,16 @@ Each line is `ok`, `warn`, `missing`, or `unknown`, with the one fix command whe
 | `contrast` | The identity has a hand-written `pairs` block | `warn` while a pair is below its WCAG threshold, is not checked, or the block is malformed; `ok` when every pair passes |
 | `token-scopes` | The config sets `tokenScopes` | Each `prefer` entry and how many declarations it matches; `warn` for an entry that matches none, a malformed key, or an identity older than the key |
 | `scan-paths` | An `includePaths` or `excludePaths` entry cannot work | Always `warn`. Names each entry that is ignored, outside the project, does not exist, or sits under an exclude entry |
+
+**Checks added in 0.2.23.** The `typescript` line appears on every project, so the summary counts change; parse `--json` rather than the text.
+
+| Line | Present when | What it says |
+|---|---|---|
+| `typescript` | Always | Which copy reads JS/TS files: `ok` with the version and origin (`typescript 5.6.3 (project)` or `(dna install)`), or `ok`, "not needed", when no JS/TS file is in scope. `warn` when the project's own copy could not be used and dna's was, naming both versions. `missing` when a JS/TS file is in scope and no TypeScript is found |
+| `inventory-dirs` | An `inventory.dirs` entry reads nothing | Always `warn`. Names each entry that does not exist, is not a directory or is not a path |
+| `token-sources` | A `.json` / `.tokens` file is among the `tokenSources`, an unsupported token source is matched, or the config sets `tokenAxes` | `ok` with the design token files read and their tokens per axis, and any mode pair (which does not turn it `warn`). `warn` naming each token file not read, each conflicting token, how many tokens were not recorded by reason, and each `tokenAxes` entry that does nothing. The full lists are in `--json` |
+
+The `identity` line also names identity text the parser does not read (`unreadText` in `--json`), and is `unknown` when git times out while counting staleness or the ds-lint config cannot be read. Staleness is counted over the same scope as `dna check` (the config's `includePaths` minus `excludePaths`). The `theme-config` line names theme keys whose functions fail (`themeKeysFailing` in `--json`).
 
 **Settling an unreviewed value.** Keep it with the `dna allow` command on its row, or remove its usage and run `dna start --force`. A value also leaves the list when every usage carries a `ds-lint-ignore` for the rule that flags it, or when that axis's rule is `off`. dna never edits or deletes these entries.
 
@@ -349,3 +417,9 @@ dna mcp --cwd=/path/to/project
 The project a tool call runs on is chosen in this order: the tool's own `cwd` argument, then `--cwd`, then the client's first workspace root, else the server's working directory. Since 0.2.21 the workspace root is asked for only if the client declared the `roots` capability, and a call waits at most 3 seconds for the answer (it could wait 60 s before), then runs on the server's working directory and says so in the result.
 
 The server re-reads a `tailwind.config.*` whose contents changed since it last loaded it — no restart needed — and exits on its own once its client has gone (stdin closed, no call in flight).
+
+Output and exits since 0.2.23 (including 0.2.22's changes):
+- **Project output goes to stderr.** `console.log` / `console.info` / `process.stdout.write` from project code the server runs (a theme config, a section function, a `cn()` helper, a timer any of them starts) reach stderr, never the JSON-RPC stream, during every tool call, overlapping calls included. Leave the server's stderr open: a client that closes it sees the server end on the next project `console.log`
+- **A request over 10 MB** (the MCP SDK's stdio limit) ends the server with one named stderr line and exit `1`
+- **End every request with a newline.** If stdin ends in the middle of a line, the server answers every call before it, prints `dna mcp: stdin ended in the middle of a line — N byte(s) after the last newline … were not processed`, and exits `1`. A tail of only spaces, tabs or CRs changes nothing
+- **The server's own stdout failing** is one stderr line, then exit `1`

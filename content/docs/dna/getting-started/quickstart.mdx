@@ -17,14 +17,16 @@ dna start
 
 DNA scans your codebase and extracts what it already believes about design:
 
-- **Palette** — CSS custom properties and Tailwind color tokens, with tier inference (primitive vs. semantic) from the alias graph
+- **Palette** — CSS custom properties, Tailwind color tokens and W3C design token (DTCG) files listed in `tokenSources`, with tier inference (primitive vs. semantic) from the alias graph
 - **Type scale** — font sizes in use, annotated for review
 - **Spacing grid** — the grid unit (default 4px) and optionally a declared spacing scale
 - **Component directories** — auto-detected for `inventory` and `similar`
 
 Everything is written to `.dna/identity.yaml` with **per-rule provenance** — every value carries `{ from, at }` so you know which side held authority and when.
 
-DNA also writes a starter `ds-lint.config.json` (if none exists) so `dna check` has something to check immediately.
+`.dna/identity.yaml` is the only file `dna start` writes on its own. Everything outside `.dna/` is a proposal: a starter `ds-lint.config.json` (if none exists) so `dna check` has something to check immediately, the agent-instruction block in `CLAUDE.md` / `AGENTS.md`, and two `.gitignore` lines. In a terminal, `dna start` shows each change and asks `[y/N]` once per file; the default is No. Anywhere else it writes nothing outside `.dna/` and prints each change with the command that applies it.
+
+> **In CI, an agent's shell or a script, run `dna start --yes`** (or `-y`) to make every proposed change without asking. Without it, a non-interactive run only prints them.
 
 > **Nothing to extract → nothing written.** DNA never fabricates an identity. If it can't find design values, it says so and exits cleanly.
 

@@ -83,6 +83,81 @@ DNA recognizes these as colors and extracts them into the palette with their res
 
 With recognition in place, the full round-trip works on a shadcn codebase: the token extracts, `dna resolve` names it for a hex input, and `bg-[#hex]` downgrades to a `prefer-token-class` finding naming the token.
 
+## Design token files (DTCG)
+
+Since 0.2.23, a `.json` or `.tokens` file listed in `tokenSources` is read as a **W3C design token file**, the format Figma variables, Tokens Studio, Style Dictionary 4 and Penpot export. dna follows the Design Tokens Format Module 2025.10 and Color Module 2025.10, and also reads the older string spellings many exports still write (`"#ff8800"`, `"16px"`, `"1rem"`).
+
+```json
+{ "tokenSources": ["src/styles/tokens.css", "tokens/*.json"] }
+```
+
+The file is read with a JSON parser, never a regex. dna reads groups, an inherited `$type`, `$root`, `{alias}` chains across files and `$ref` JSON Pointers, and names a cycle. These types are read:
+
+| `$type` | Recorded as |
+|---|---|
+| `color` (a CSS colour string, or a `{ colorSpace, components, alpha? }` object) | a `palette` entry |
+| `dimension` (`px` or `rem`) | a spacing step, a radius or a type step, by the axis rule below |
+| `number` | the same, only where the axis rule places it |
+| `fontFamily` | a `fonts` entry |
+| `typography` | its `fontSize` and `fontFamily` parts |
+
+**Names.** A token is recorded under its dotted path joined with dashes (`color.brand.primary` → `color-brand-primary`), with a note saying where it came from:
+
+```yaml
+palette:
+  color-base-orange: { value: "#ff8800", tier: primitive, from: code, at: … }   # declared as DTCG token color.base.orange in tokens/core.tokens.json
+  color-brand-primary: { value: "{color.base.orange}", tier: semantic, resolves: "#ff8800", from: code, at: … }   # declared as DTCG token color.brand.primary in tokens/core.tokens.json
+```
+
+Aliases feed tier inference the same way CSS `var()` aliases do. Colours go to `palette`, radii to `scales.radius`, type sizes to `scales.type`, families to `fonts`, and spacing to `scales.spacingScale`. A DTCG token is never a CSS custom property: [`ghost-tokens`](/docs/dna/rules/reference#ghost-tokens) never reports one, and a DTCG-declared entry is never listed as unreviewed.
+
+**Which axis a size goes to: `tokenAxes`.** DTCG has no notion of spacing or radius; both are `dimension`. dna uses the name rule it already applies to CSS custom properties: a name starting `spacing-` is a spacing step, `radius-` or `border-radius-` a radius, `font-size-` a type step. A size the rule does not place is **never guessed**: it is named `unmapped-dimension` (or `unmapped-number`) with the exact entry that would place it. Place such tokens with the `tokenAxes` config key in `ds-lint.config.json`:
+
+```json
+{ "tokenAxes": [
+  { "path": "space.*", "axis": "spacing" },
+  { "path": "radii.**", "axis": "radius" },
+  { "path": "text.size.*", "axis": "type" }
+] }
+```
+
+`path` is a glob over the dotted token path: `*` matches inside one segment, `**` across one or more. `axis` is `spacing`, `radius`, `type` or `palette`. The first matching entry decides, before the name rule. A colour placed on a size axis, or a size on `palette`, is named `axis-mismatch` and not recorded. A malformed entry, or one that matches no token, is printed by `dna start` and listed by `dna doctor`.
+
+**A token is never repeated.** One name declared by a CSS custom property (or the theme's `fontSize`) and a DTCG token, or by two DTCG files, is **one** entry: the CSS, theme or first file's (in `tokenSources` order).
+- **Same value** (colours after normalisation, sizes in px): one entry, no warning
+- **Different values:** still one entry, and the name is a `conflicting-token-value`, with both values and files, in `dna start`, `dna check` (`N token(s) declared with conflicting values` on the headline, which is then `⚠`) and `dna doctor`
+- Where CSS records no entry for the name (a radius or spacing custom property, say), the DTCG token is recorded, and a readable CSS value that differs is still a conflict
+
+Every shared name is said: `dna start` prints `ℹ N token name(s) declared by more than one source` and a line per name saying which source is recorded, and `dna doctor` and `dna_start_preview` (`dtcg.alsoDeclared`) list them. Different names holding the same value are two tokens, and both are recorded.
+
+**Token modes.** A theme exported once per mode (a light and a dark file) declares the same token paths with different values. Two DTCG files are a **mode pair** when the token paths dna accepts from one are exactly those it accepts from the other, they share at least 2 paths, and at least 1 value differs. The shared tokens are recorded from the **base: the file listed first in `tokenSources`** (files one glob matches come in path order). To make another mode the base, list it first:
+
+```json
+{ "tokenSources": ["tokens/theme-light.tokens.json", "tokens/*.tokens.json"] }
+```
+
+The other mode's values are in no identity entry, so `dna check` judges a literal against the base's values only. A pair is said once, never as a warning: `dna start` prints one `ℹ token modes:` line per pair, `dna doctor` names it on the `token-sources` line without turning it `warn`, and `dna check`'s headline is unchanged (its result carries `tokenModes`). A file that declares only some of another's paths (a brand override) is not a pair: each differing token is a `conflicting-token-value`.
+
+**Named, never dropped.** Every token dna does not record is named by `dna start`, grouped by reason (the first 8, then `… and N more`; `--all` lists every one), and counted by `dna doctor`:
+
+| Reason | Meaning |
+|---|---|
+| `unsupported-token-type` | A type dna does not read (`shadow`, `border`, `gradient`, `duration`, `fontWeight`, …) |
+| `unread-token-part` | A typography token's `fontWeight`, `lineHeight` or `letterSpacing` |
+| `invalid-token-value` | A `$value` that does not validate for its `$type`, or no `$type` at all |
+| `invalid-token-name` | A name the identity cannot carry (token names with spaces, common in Figma exports) |
+| `unresolved-alias` | An alias to nothing, to a group, or in a cycle |
+| `unmapped-dimension` / `unmapped-number` | A size no name rule or `tokenAxes` entry places |
+| `axis-mismatch` | A `tokenAxes` entry put a colour on a size axis, or a size on `palette` |
+| `negative-dimension` | A size below zero |
+| `conflicting-token-value` | One name, two values (above) |
+
+A whole file is named `not-dtcg` (valid JSON with no `$value`; the Style Dictionary 3 / Tokens Studio legacy format is named as such), `parse-error` or `unreadable`, and a matched file of a type dna has no reader for (a `.yaml`, a `.md`) is `unsupported-token-source`. `dna check` turns `⚠` on any of these (`N token file(s) not read`).
+
+**Starter config.** With no `ds-lint.config.json`, `dna start` also looks for `*.tokens.json`, `*.tokens`, `tokens.json` and `tokens/**/*.json` files, and proposes the ones that really are DTCG as `tokenSources`, listing a mode pair's files in path order and naming the base and how to swap it.
+
+Not read: DTCG resolver files (`*.resolver.json`, sets and modifiers), a UI library's theme object, and the legacy `value`-without-`$` formats. dna never writes to a token file.
+
 ## Adopting exceptions: dna allow
 
 Values enter the identity two ways: extraction (`dna start`) and **deliberate adoption**:

@@ -85,4 +85,8 @@ npm install
 
 **The AI isn't calling DNA tools automatically.**
 
-Check that `dna start` has been run — it auto-writes the cooperation instructions into `CLAUDE.md`/`AGENTS.md`. If the file already existed before `dna start`, run `dna start --force` to backfill the instruction block.
+Check that the cooperation instructions are in `CLAUDE.md`/`AGENTS.md`. `dna start` only proposes them: it writes the block on a yes at its prompt or with `--yes`, and a non-interactive run (an agent's shell, CI) only prints it. Run `dna agent-block` to insert or refresh the block; `dna doctor`'s `agent-block` line says whether it is there.
+
+**`dna mcp` exits 1.**
+
+Since 0.2.23 a few stdin and stdout failures end the server with one named stderr line and exit `1` instead of exiting silently: a request line over the MCP SDK's 10 MB stdio limit, stdin ending in the middle of a line (end every request with a newline), and the server's own stdout failing. A client that closes the server's stderr also ends it, on the next project `console.log`: leave stderr open, or set it to ignore.
