@@ -146,7 +146,7 @@ const STEPS = [
     n: '03',
     title: 'Cooperate',
     lead: 'Your AI IDE calls dna on its own initiative.',
-    desc: 'dna mcp exposes five detector-only tools, and dna start proposes the convention for your CLAUDE.md / AGENTS.md, written on your yes: check the inventory before building, resolve values before writing literals, check after every design-relevant edit. The pre-commit hook stays the backstop.',
+    desc: 'dna mcp exposes six detector-only tools, and dna start proposes the convention for your CLAUDE.md / AGENTS.md, written on your yes: check the inventory before building, resolve values before writing literals, check after every design-relevant edit. The pre-commit hook stays the backstop.',
     code: '$ claude mcp add dna -- dna mcp\n\nyou: "add a hover state"\nAI:  [dna_resolve #B68D42 → --brand]\nAI:  "using var(--brand)"',
   },
 ];
@@ -170,7 +170,7 @@ const FEATURES = [
   },
   {
     title: 'Isolation by design',
-    desc: 'Owns .dna/ and writes nowhere else. No network calls, no credentials, no telemetry. Every MCP tool is detector-only: it reports, your tools edit.',
+    desc: 'Writes only .dna/ unless you say yes: a prompt, --yes, dna agent-block, dna hook install. No network calls, no credentials, no telemetry. Every MCP tool is detector-only: it reports, your tools edit.',
   },
   {
     title: 'Speaks shadcn / Tailwind',
@@ -183,6 +183,7 @@ const MCP_TOOLS = [
   { name: 'dna_resolve', desc: 'Raw value → identity token, before the literal gets written.' },
   { name: 'dna_inventory', desc: 'The component vocabulary — name, props, use-when, path.' },
   { name: 'dna_similar', desc: 'Rebuild and clone findings, tagged by kind, with scores.' },
+  { name: 'dna_doctor', desc: 'Integration status as structured data — identity, hook, agent block, MCP, rules.' },
   { name: 'dna_start_preview', desc: 'What dna start would extract — without writing anything.' },
 ];
 
@@ -372,7 +373,7 @@ export default function DNAPage() {
             viewport={{ once: true, margin: '-80px' }}
             transition={{ duration: 0.5 }}
           >
-            <span className={styles.eyebrow}>MCP — five detector-only tools</span>
+            <span className={styles.eyebrow}>MCP — six detector-only tools</span>
             <h2 className={styles.sectionTitle}>Your AI IDE, conformance-aware.</h2>
             <p className={styles.sectionSub}>
               One command wires them in. None of them ever write source — they report,

@@ -38,7 +38,7 @@ DNA is the governance tool: it checks that code keeps to the design system. It d
 - `dna allow` adopts a deliberate exception with a required reason. Exceptions and authority flips are appended to the decisions ledger, `.dna/decisions.jsonl`.
 - `dna hook install` adds a git pre-commit hook that runs `dna check` and blocks failing commits.
 - `dna similar` flags rebuilds and clones of existing components (advisory).
-- `dna mcp` starts DNA's own MCP server, separate from PTB's, with five detector-only tools (`dna_check`, `dna_resolve`, `dna_inventory`, `dna_similar`, `dna_start_preview`) that never write source.
+- `dna mcp` starts DNA's own MCP server, separate from PTB's, with six detector-only tools (`dna_check`, `dna_resolve`, `dna_inventory`, `dna_similar`, `dna_doctor`, `dna_start_preview`) that never write source.
 
 Install (Node.js 18.17 or later):
 
