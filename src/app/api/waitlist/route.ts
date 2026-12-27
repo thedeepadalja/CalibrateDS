@@ -22,7 +22,7 @@ const confirmationTemplate = readFileSync(
 );
 
 function confirmationHtml(email: string) {
-  const unsubscribeUrl = `https://calibrateds.deepadalja.com/unsubscribe?email=${encodeURIComponent(email)}`;
+  const unsubscribeUrl = `https://www.deepadalja.com/unsubscribe?email=${encodeURIComponent(email)}`;
   return confirmationTemplate
     .replaceAll('{{UNSUBSCRIBE_URL}}', unsubscribeUrl)
     .replaceAll('{{SITE_URL}}', PERSONAL_SITE_URL);
