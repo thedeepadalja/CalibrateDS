@@ -16,6 +16,17 @@ const DOC_SLUGS = [
   'concepts/design-system-model',
   'concepts/token-resolution',
   'config/ptb-config',
+  'dna/cli/commands',
+  'dna/cli/overview',
+  'dna/concepts/conformance',
+  'dna/concepts/identity',
+  'dna/getting-started/install',
+  'dna/getting-started/quickstart',
+  'dna/getting-started/upgrading',
+  'dna/mcp/overview',
+  'dna/mcp/setup',
+  'dna/mcp/tools',
+  'dna/rules/reference',
   'features/ai-implementation',
   'features/documentation',
   'features/generation',
@@ -41,6 +52,8 @@ const DOC_SLUGS = [
 export default function sitemap(): MetadataRoute.Sitemap {
   const staticPages = [
     { url: BASE, priority: 1.0, changeFrequency: 'weekly' as const },
+    { url: `${BASE}/dna`, priority: 0.8, changeFrequency: 'weekly' as const },
+    { url: `${BASE}/ptb`, priority: 0.8, changeFrequency: 'weekly' as const },
     { url: `${BASE}/plugin`, priority: 0.8, changeFrequency: 'weekly' as const },
     { url: `${BASE}/waitlist`, priority: 0.7, changeFrequency: 'monthly' as const },
   ];

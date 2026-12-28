@@ -33,22 +33,22 @@ On every `ptb scan`, PTB computes a `designHash` per component and stores it in 
 
 DNA is the governance tool: it checks that code keeps to the design system. It does not depend on PTB.
 
-- `dna start` extracts the codebase's existing design identity (palette with primitive and semantic tiers, type scale, spacing grid) into `.dna/identity.yaml`, with per-rule provenance (`figma`, `code` or `hand`, and when). If it finds nothing, it writes nothing.
-- `dna check` runs conformance in four layers: source lint, a cn-merge guard, rendered checks in headless Chrome, and structural manifests. Each run reports pass, nothing-to-check, or fail, and exits non-zero on violations, so it can gate CI.
-- `dna allow` adopts a deliberate exception with a required reason. Exceptions and authority flips are appended to the decisions ledger, `.dna/decisions.jsonl`.
-- `dna hook install` adds a git pre-commit hook that runs `dna check` and blocks failing commits.
+- `dna init` sets a project up in one command: the identity, a git pre-commit hook, the agent instructions and the MCP entry.
+- `dna start` extracts the codebase's existing design identity (palette, type scale, spacing grid) into `.dna/identity.yaml`, with where each value came from. If it finds nothing, it writes nothing.
+- `dna check` judges what you changed. A value is legal when the system declares it or the code already uses it by convention. A confident near miss of a declared value (`text-[15px]` next to a 14px size) is an error and blocks a commit; other unusual values are warnings by default. A run that should have checked something and checked nothing exits 2. `--audit` covers the whole tree and `--json` gives machine-readable output. Rendered checks in headless Chrome and structural manifests are optional layers.
+- `dna allow` adopts a deliberate exception with a required reason, for the files that use it now, or everywhere with `--everywhere`. It is recorded in `.dna/decisions.jsonl`.
 - `dna similar` flags rebuilds and clones of existing components (advisory).
 - `dna mcp` starts DNA's own MCP server, separate from PTB's, with six detector-only tools (`dna_check`, `dna_resolve`, `dna_inventory`, `dna_similar`, `dna_doctor`, `dna_start_preview`) that never write source.
+- DNA is not an AI model and makes no model or network calls.
 
-Install (Node.js 18.17 or later):
+Install in your project (Node.js 18.17 or later; TypeScript 5 to read JS/TS files):
 
 ```bash
-npm install -g @calibrate-ds/dna
-dna start
-dna check
+npm i -D @calibrate-ds/dna
+npx --no @calibrate-ds/dna init
 ```
 
-With npx, use the full package name: `npx @calibrate-ds/dna check`.
+Use version 0.2.43 or later: earlier versions could run code from a cloned repository. With npx, use the full package name: `dna` on npm is an unrelated package.
 
 ## Figma plugin
 
@@ -65,6 +65,7 @@ Both npm packages are licensed FSL-1.1-MIT. CalibrateDS is not open source; the 
 - [CI integration](https://calibrateds.deepadalja.com/docs/architecture/ci-integration)
 - [PTB MCP setup](https://calibrateds.deepadalja.com/docs/mcp/setup)
 - [DNA quickstart](https://calibrateds.deepadalja.com/docs/dna/getting-started/quickstart)
+- [Upgrading DNA](https://calibrateds.deepadalja.com/docs/dna/getting-started/upgrading)
 - [DNA MCP setup](https://calibrateds.deepadalja.com/docs/dna/mcp/setup)
 - [Figma plugin docs](https://calibrateds.deepadalja.com/docs/plugin/overview)
 

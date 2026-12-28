@@ -5,283 +5,369 @@ description: "Complete reference for all six DNA MCP tools."
 
 # Tools Reference
 
-All tools are detector-only — they report, never write source, config, or anything outside `.dna/`. The calling agent uses the findings to make its own edits with its own tools.
+The tools report and never edit your source, your config or a file git tracks. The calling agent makes its own edits.
 
-**Which project a call runs on.** The project root is chosen in this order: the tool's own `cwd` argument, then `--cwd`, then the client's first workspace root, else the server's working directory. The workspace root is asked for (`roots/list`) only if the client declared the `roots` capability, and a call waits at most 3 seconds for the answer — then it runs on the server's working directory. A client that answers later is not lost: the next call uses its root. When a result was produced on the server's working directory because a roots-declaring client gave no usable root, it carries one extra text item that names the directory and says why (no answer, an error, no roots, or a root that is not a local path), so a pass is never silently about the wrong project.
+## Shared inputs
 
-**Project output.** Since 0.2.23, `console.*` output from project code the server runs (a theme config, a section function, a `cn()` helper, a timer any of them starts) always reaches stderr during tool calls, overlapping calls included; it is never taken into a tool's result. Overlapping calls no longer lose or swap dna's own lines: each result is the same as the call made alone.
+| Parameter | Type | Tools | Description |
+|---|---|---|---|
+| `cwd` | string | all | Project root. Default: see [which project a call runs on](/docs/dna/mcp/setup#which-project-a-call-runs-on) |
+| `execConfig` | boolean | `dna_check`, `dna_resolve`, `dna_doctor`, `dna_start_preview` | `false` runs none of the project's code for this call. `true` cannot override a server started with `--no-exec-config` |
+| `engine` | string | same four | `"learned"` (the default) or `"old"`, for this call. Default: the server's `--engine`, else the project's config |
+
+**Errors.** An input of the wrong type, out of range or missing is an MCP error result (`-32602`). An input dna cannot use, such as an unknown engine, comes back as a normal result with `"status": "error"` and a `message`. With no `.dna/identity.yaml`, `dna_check`, `dna_resolve` and `dna_similar` return `"status": "no-identity"`, which is not a pass.
 
 ---
 
 ## dna_check
 
-Run DNA's design-system conformance check.
+Run the conformance check. The result is the document `dna check --json` prints, cut into pages so a client does not truncate it.
 
 **Parameters:**
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `audit` | boolean | `true` | `true` = whole-repo scan. `false` = only changed lines since `base`. |
-| `base` | string | `HEAD` | Git ref to diff against when `audit` is `false`. |
-| `cwd` | string | workspace root | Absolute path to the project root. |
+| `audit` | boolean | `true` | `true` scans the whole project. `false` checks only lines changed since `base` |
+| `base` | string | `HEAD` | Git ref to compare with when `audit` is `false` |
+| `only` | string[] | all steps | Run only these steps: `lint`, `cn`, `render`, `manifest` |
+| `config` | string | `ds-lint.config.json` | Config path, relative to the project root |
+| `allowEmpty` | boolean | `false` | Return `exitCode` 0 instead of 2 when nothing was checked |
+| `file` | string | none | List all findings of this one file |
+| `offset` | number | `0` | Where the page starts: the previous page's `page.next` |
+| `perFile` | number | `3` | Findings shown per file in the overview. `0` returns counts only |
+| `maxChars` | number | `8000` | Size the result keeps to, 2,000 to 60,000 |
+| `include` | string[] | none | Fields named in `omittedFields` to return whole. `"*"` for all |
 
-**Returns:**
+The CLI checks changed lines by default. This tool scans the whole project unless you pass `audit: false`.
+
+**Returns** (one finding shown, `stepResults`, `steps` and `typescript` trimmed):
 
 ```json
 {
+  "schema": 1,
   "status": "fail",
-  "mode": "audit",
-  "summary": { "errors": 2, "warnings": 0 },
+  "exitCode": 1,
+  "mode": "diff vs HEAD",
+  "summary": { "errors": 1, "warnings": 3 },
+  "counts": {
+    "covers": "all 4 findings",
+    "byRule": [
+      { "rule": "off-system-near-miss", "errors": 1, "warnings": 0 },
+      { "rule": "unusual-value", "errors": 0, "warnings": 2 },
+      { "rule": "prefer-token-class", "errors": 0, "warnings": 1 }
+    ],
+    "byFile": [{ "file": "src/pages/Bad.tsx", "errors": 1, "warnings": 3 }]
+  },
+  "page": {
+    "offset": 0,
+    "returned": 3,
+    "total": 3,
+    "next": null,
+    "perFile": 3,
+    "hint": "1 file(s) have more findings than the 3 shown each (the most: src/pages/Bad.tsx 4): call with file set to one of them"
+  },
   "findings": [
     {
-      "rule": "color-family-allowlist",
+      "rule": "off-system-near-miss",
       "severity": "error",
-      "file": "src/components/Button.module.css",
-      "line": 14,
-      "value": "rgba(182, 141, 66, 0.1)",
-      "snippet": "background: rgba(182, 141, 66, 0.1);",
-      "hint": "use var(--brand)"
+      "file": "src/pages/Bad.tsx",
+      "line": 2,
+      "value": "bg-[#2e7d33] → off-system near-miss; to keep it: npx --no @calibrate-ds/dna allow color #2e7d33 --as <name> --why \"…\"",
+      "snippet": "<div className=\"bg-[#2e7d33] p-[15px] rounded-[7px]\"><i className=\"bg-[#2e7d32]\">x</i></div>",
+      "kind": "color",
+      "message": "bg-[#2e7d33] → off-system near-miss; to keep it: npx --no @calibrate-ds/dna allow color #2e7d33 --as <name> --why \"…\" (did you mean #2e7d32? ΔE 0.2 from the declared value #2e7d32)",
+      "nearMatch": "did you mean #2e7d32? ΔE 0.2 from the declared value #2e7d32"
     }
   ]
 }
 ```
 
-The payload also folds in the optional `render` / `figma` sub-checks (rendered conformance, structural manifests) when those peers are installed and configured — matching the CLI's own `dna check` behavior. At most 1,000 findings per severity are returned; a larger run carries `findingsTruncated` (the omitted counts, plus the `.dna/log.jsonl` run that holds every finding), and the summary still counts everything. It may include a `staleness` note when the identity is older than recent commits that touched checked source.
+### Reading the pages
 
-Three more fields are present only when they apply, and never affect `status`:
+- `summary` and `counts` cover the whole run, not just this page. `page.total` counts only the list being paged: in the overview, that is at most `perFile` findings per file.
+- `page.next` is the `offset` for the next page, with the same inputs. `null` means the end of this list.
+- `page.hint` names files with more findings than the overview shows. Call again with `file` to read them all.
+- A field too large to fit is named in `omittedFields`. Ask for it by name:
 
-| Field | Shape | Present when |
-|---|---|---|
-| `unreviewedValues` | `{ total, counts, summary }` | The identity holds unreviewed values — values `dna start` recorded from usage that nobody adopted. A count only; `dna_doctor` has the list. The count is the same in a diff run as in an audit. |
-| `offGridTopValues` | `{ findings, covered, values: [{ px, count }], summary }` | The run has at least 10 `off-grid-spacing` findings and its three most frequent values account for at least half of them. |
-| `identityUnreadValues` | — | A value typed by hand into the identity has no px reading (`"50%"`, `"1.5em"`) — the entry legalises nothing. |
+```json
+"omittedFields": {
+  "fields": [{ "field": "skipped", "chars": 5514 }],
+  "hint": "these fields are left out to keep the result small: call dna_check again with the same inputs and include set to the field names you need"
+}
+```
 
-Added since 0.2.21 (0.2.22 was never published, so all of these arrive with 0.2.23). Consumers that reject unknown keys should allow them:
+A run with more than 1,000 lint findings of one severity also carries `findingsTruncated`, which names the `.dna/log.jsonl` run that holds them all.
 
-| Field | Shape | Present when |
-|---|---|---|
-| `typescript` | `{ version, origin: "project" \| "dna install", file, note? }`, or `{ version: null, origin: null, reason }` | Lint ran past the identity check. Says which copy read the JS/TS files; `note` when the project's own copy could not be used and dna's was. |
-| `tokenModes` | `[{ base, other, shared, differing, baseOnly, otherOnly }]` | Two design token files are two modes of one token set. Top level, not under `skipped`; the shared tokens are read from `base`, the first in `tokenSources`. Never affects `status`. |
-| `skipped.tokenFiles` / `skipped.tokenFileCount` | `[{ file, reason, detail }]` | A token file in `tokenSources` was not read (`not-dtcg`, `parse-error`, `unreadable`, `unsupported-token-source`). |
-| `skipped.tokenConflicts` / `skipped.tokenConflictCount` | `[{ file, reason: "conflicting-token-value", detail }]` | One token name is declared with different values. |
-| `writeFailures` | `[{ file, what, detail }]`, `what` one of `log`, `ledger`, `ledger-read`, `state` | A write of the log, the ledger or the state failed, or the ledger could not be read. **Sets `status` to `"error"`**, whatever the findings say. |
-| `stalenessNotChecked` | — | git timed out or exceeded its output limit while counting staleness. |
-| `staleness.historyTruncated` | `true` | A shallow clone: the count is a lower bound (`at least N`). |
-| `identityUnreadText` | — | `.dna/identity.yaml` holds text the parser does not read (`dna_doctor` lists it). |
+### Did it check anything?
 
-**When to call it:** After editing any design-relevant file (styles, tokens, component markup). The cooperation convention in `CLAUDE.md`/`AGENTS.md` instructs agents to call this automatically.
+Zero findings is not always a pass. Read these too:
+
+| Field | Meaning |
+|---|---|
+| `status` | `pass`, `fail`, `no-op` (nothing ran), `no-identity` or `error` |
+| `exitCode` | The code `dna check` would exit with: `0`, `1` for an error finding or a failed step, `2` when dna should have read something and could not. It is also `0` with no identity, so check `status` |
+| `steps` | What `lint`, `cn`, `render` and `manifest` each did: `pass`, `fail`, `no-op`, `unavailable` or `not-run`, with a `reason` such as `cn-not-configured` |
+| `nothingChecked` | The steps that checked nothing, and why |
+
+### Exact fixes
+
+A finding with one exact answer carries `fix`. Replace `from`, which starts at that line and column, with `to`:
+
+```json
+"fix": {
+  "file": "src/components/button.css",
+  "line": 2,
+  "column": 21,
+  "from": "#ffffff",
+  "to": "var(--surface)"
+}
+```
+
+No `fix` means there is no exact rewrite: use `nearMatch`, or decide.
+
+### Other fields
+
+These appear only when they apply:
+
+| Field | Meaning |
+|---|---|
+| `identityOutOfDate` | The code now declares other values than the identity records. Run `dna start --force` |
+| `skipped` | Files that were not read, with the reason |
+| `rulesNotRun` | Rules that had something to check and could not run, such as `unknown-utility` with Tailwind not installed |
+| `unreviewedValues` | How many values the identity recorded from usage that nobody has reviewed. `dna_doctor` lists them |
+| `decisionsNotRecorded` | Decisions this run did not write to the ledger. `dna check --audit --record` records them |
+| `writeFailures` | dna could not write its own files. `status` is then `error` |
+
+**When to call it:** after editing styles, tokens or component markup.
 
 ---
 
 ## dna_resolve
 
-Reverse-lookup a raw design value to the project's identity token(s) — the **proactive counterpart to `dna_check`**.
+Look up a raw design value before writing it.
 
-**Parameters:**
+**Parameters:** `value` (string, required): a colour (hex, `rgb()`, `hsl()`, `oklch()` and the other CSS colour functions), a length (`16px`, `1rem`) or a font family the identity records.
 
-| Parameter | Type | Description |
-|---|---|---|
-| `value` | string | A color (`#2E7D32`, `rgb()`/`rgba()`) or a length (`16px`, `1rem`). |
-| `cwd` | string | Absolute path to the project root (optional). |
-
-**Returns:** the matching token name(s) labeled by axis. A value on multiple scales (e.g. both a spacing step and a radius step) reports **all** of them, never one.
+**Returns** every token that holds the value, one match per axis and name:
 
 ```json
 {
   "status": "resolved",
+  "value": "8px",
+  "normalized": "8px",
   "matches": [
-    { "token": "--brand", "axis": "color" }
+    { "axis": "radius", "token": "md" },
+    { "axis": "spacing", "token": null }
   ]
 }
 ```
 
-**Tri-state and honest:** `resolved`, `not-a-token` (well-formed but not in the identity — no green tick), `no-identity`, or `invalid`.
+`"token": null` means the value is a step of the scale, with no name of its own recorded.
 
-Since 0.2.23: a colour held by several palette entries returns **every** name, sorted. An opaque colour matches in every spelling (`#336699`, `#336699ff`, `rgb(51 102 153)`); a translucent value (`rgba(51,102,153,0.5)`, `#33669980`) is not the opaque colour, and a fractional channel is not rounded, so `normalized` keeps it (`#336699ff` → `#336699`; `rgba(…, 0.5)` keeps its alpha). Relative colour syntax is `not-a-token` with a reason, and a malformed one is `invalid`.
+A value that is not a token comes back with the nearest ones and the command that would adopt it:
 
-**When to call it:** **Before** writing a raw literal pulled from a design or frame — so the agent authors with the token instead of a hardcoded value that `dna_check` would flag afterward.
+```json
+{
+  "status": "not-a-token",
+  "value": "#2e7d33",
+  "normalized": "#2e7d33",
+  "matches": [],
+  "near": {
+    "color": {
+      "threshold": 2,
+      "compared": true,
+      "comparedCount": 3,
+      "matches": [{ "token": "brand", "value": "#2e7d32", "deltaE": 0.2, "roles": [] }],
+      "more": 0,
+      "notCompared": []
+    }
+  },
+  "allow": [
+    {
+      "axis": "color",
+      "command": "npx --no @calibrate-ds/dna allow color '#2e7d33' --as \"<name>\" --why \"<reason>\""
+    }
+  ]
+}
+```
+
+`status` is `resolved`, `not-a-token`, `no-identity` or `invalid`. `near` is a hint, never a match. A translucent colour is not the same value as its opaque twin, and `oklch()` is not matched to an equivalent hex. `configLoad` is present when a `tailwind.config.*` was not read: the answer then covers only what the identity records.
+
+**When to call it:** before writing a raw value from a design or frame.
 
 ---
 
 ## dna_inventory
 
-Return the current component inventory parsed from code.
-
-**Parameters:**
-
-| Parameter | Type | Default | Description |
-|---|---|---|---|
-| `cwd` | string | workspace root | Absolute path to the project root. |
+List the components in the folders `inventory.dirs` names. It takes only `cwd`.
 
 **Returns:**
 
 ```json
 {
   "status": "report",
-  "count": 8,
+  "count": 2,
   "components": [
     {
-      "name": "Button",
-      "props": ["variant", "size", "disabled", "onClick", "children"],
-      "useWhen": "Primary action. Use for all form submissions and primary CTAs.",
-      "path": "src/components/Button.tsx",
-      "kind": "component"
+      "name": "Card",
+      "props": ["title", "children"],
+      "useWhen": "Groups related content on a raised surface.",
+      "descriptionSource": "own",
+      "path": "src/components/Card.tsx",
+      "kind": "component",
+      "alsoExportedFrom": ["src/components/index.ts"]
     }
   ]
 }
 ```
 
-Since 0.2.23 each entry has `kind`: `component`, or `re-export` with `source` (the module specifier) and `sourceName` (the name inside it), plus `resolvesTo` when it leads to a local component. `alsoExportedFrom` names the barrels that re-export a component, and `target` / `targetPath` say why a relative re-export's file was not read (`"outside"`, `"missing"`, `"not-read"`). The result can also carry, each absent when empty:
+- `useWhen` is the first sentence of the component's own comment (`descriptionSource: "own"`), or of the file's header comment (`"file"`). `"none"` means neither exists.
+- `kind` is `component`, or `re-export` with the `source` it comes from.
+- `skipped` lists exports and files it could not list. `missingDirs` lists `inventory.dirs` entries that read nothing.
+- With no `inventory.dirs`, `status` is `no-op` and `message` says so. That is not an empty library.
 
-| Field | Shape | Meaning |
-|---|---|---|
-| `skipped` | `{ count, byReason, files: [{ file, reason, detail, name? }] }` | Exports and files not listed, with the reason (`unrecognised-export`, `unexpanded-star-export`, `star-export-cycle`, `too-deep`, `symlink-cycle`, `broken-symlink`, `parse-error`). 0.2.21 left it out of the tool's result |
-| `missingDirs` | `[{ dir, problem }]` | `inventory.dirs` entries that read nothing |
-| `typescriptNote` | string | The project's own `typescript` could not be used and dna's was |
-
-Nothing is renamed or removed; the inventory can list more entries than before (re-exports, classes, export-list forms).
-
-**When to call it:** Before creating a new component. For components, the failure mode is ignorance — an AI rebuilds a Card not because it was told to, but because it never checked.
+**When to call it:** before creating a component. It may already exist under another name.
 
 ---
 
 ## dna_similar
 
-Run DNA's structural duplication check. Findings are tagged with `kind`:
-
-- **`"rebuild"`** — a hand-rebuild of an existing component: file, line, matched component name/path, score
-- **`"clone"`** — a net-new shape repeated across files with no backing component: size and the list of occurrences to extract
+Find duplicated structure.
 
 **Parameters:**
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `audit` | boolean | `true` | `true` = whole repo. `false` = changed/untracked files only. |
-| `base` | string | `HEAD` | Git ref for diff when `audit` is `false`. |
-| `cwd` | string | workspace root | Absolute path to the project root. |
+| `audit` | boolean | `true` | `true` scans the whole project. `false` looks only at changed and untracked files |
+| `base` | string | `HEAD` | Git ref to compare with when `audit` is `false` |
 
 **Returns:**
 
 ```json
 {
-  "status": "report",
+  "status": "findings",
+  "mode": "audit",
+  "count": 1,
   "findings": [
     {
       "kind": "rebuild",
-      "file": "src/screens/Dashboard.tsx",
-      "line": 42,
-      "matchedComponent": "Card",
-      "matchedPath": "src/components/Card.tsx",
-      "score": 0.91
-    },
-    {
-      "kind": "clone",
-      "occurrences": ["src/screens/Pricing.tsx:18", "src/screens/Landing.tsx:74"],
-      "size": 14
+      "file": "src/screens/Home.tsx",
+      "line": 3,
+      "score": 1,
+      "name": "Card",
+      "path": "src/components/Card.tsx"
     }
   ]
 }
 ```
 
-Since 0.2.23 the result can also carry, each absent when it does not apply: `reexportsWithoutShape` (`{ count, names }` — inventory re-exports whose hand-rebuild cannot be detected), `missingDirs`, `typescriptNote`, and, when an audit's `.dna/state.json` could not be written, `status: "error"` with `error` and `writeFailures` (the findings are still returned).
+| `kind` | What it found | Fields |
+|---|---|---|
+| `rebuild` | Markup that rebuilds a library component by hand | `file`, `line`, `score`, and the component's `name` and `path` |
+| `clone` | The same shape in several places, with no component behind it | `size` (how many places), `evidence`, `occurrences` (`[{ file, line }]`) |
+| `wrapper` | A new component that only wraps a library one. Listed only with `audit: false` | `file`, `line`, `component`, `props`, and the wrapped `name` and `path` |
+| `merge-duplicate` | The two sides of a merge each added the same component | `via`, `keep`, `components` |
 
-**When to call it:** Alongside `dna_inventory` before writing new component code. It catches reinvention that slips past a name-only check — and net-new shapes being cloned across files. Advisory, never gating.
+`reexportsWithoutShape` names re-exported components whose rebuilds cannot be detected.
+
+**When to call it:** with `dna_inventory`, before writing a component, and with `audit: false` after writing one.
 
 ---
 
 ## dna_doctor
 
-One-screen integration status — the same checks `dna doctor` prints, as structured data.
+Report whether dna is wired in: the checks `dna doctor` prints.
 
-**Parameters:**
+**Parameters:** `config` (string, default `ds-lint.config.json`): the config the `rules` line reads, relative to the project root.
 
-| Parameter | Type | Default | Description |
-|---|---|---|---|
-| `config` | string | `ds-lint.config.json` | ds-lint config path, relative to the project root, for the `rules` check. |
-
-**Returns:**
+**Returns** (one check shown):
 
 ```json
 {
   "checks": [
-    { "id": "identity", "status": "ok", "detail": "…", "fix": null }
+    {
+      "id": "mcp-config",
+      "status": "ok",
+      "detail": "`dna mcp` registered in .mcp.json",
+      "fix": null
+    }
   ],
-  "summary": { "ok": 7, "warn": 1, "missing": 0, "unknown": 0 }
+  "summary": { "ok": 9, "warn": 0, "missing": 1, "unknown": 0 }
 }
 ```
 
-`status` is `ok`, `warn`, `missing`, or `unknown`; `fix` names the one command for a `warn` / `missing` line. The `identity` check carries `duplicateKeys` when a key is written twice in one block, and a `theme-config` check is present only when a `tailwind.config.*` could not be loaded or was matched but not read (`themeConfigsNotRead`).
+`status` is `ok`, `warn`, `missing` or `unknown`. `fix` is the command or edit that settles the line, or `null`.
 
-Since 0.2.21, six more checks can appear. Each is present only when it applies, and each carries its data on the check:
+These checks are always there: `identity`, `identity-tracked`, `agent-block`, `hook`, `mcp-config`, `ci`, `which-dna`, `typescript` and `rules`. Others appear when they have something to say, and carry their data on the check. The ones worth acting on:
 
-| Check `id` | Present when | Status | Data on the check |
-|---|---|---|---|
-| `unreviewed-values` | The identity holds unreviewed values | always `warn` | `unreviewedValues: { total, counts, ignored, values: [{ axis, value, entry, count, why, keep, sites, ignored, bare, files, firstUse }] }` |
-| `identity-health` | The identity has a health note (type scale shape, small text, alpha clusters, font families), or the config sets `identityHealth` | `warn` or `ok` | `identityHealth: { configured, thresholds, overridden, notes, acknowledged, problems, alphaSkipped }` |
-| `unscanned-styles` | A style-bearing file is neither checked nor a source for the identity, or the config sets `unscannedStyles` | `warn` or `ok` | `unscannedStyles: { configured, source, gitError, unreadableDirs, projectFiles, candidates, examined, notExamined, limits, files, groups, notRead, acknowledged, problems }` |
-| `contrast` | The identity has a `pairs` block | `warn` or `ok` | `contrast: { pairs, problems, counts }` |
-| `token-scopes` | The config sets `tokenScopes` | `warn` or `ok` | `tokenScopesUnmatched`, `tokenScopesProblems`, `tokenScopesStale` |
-| `scan-paths` | An `includePaths` or `excludePaths` entry cannot work | always `warn` | `scanPathProblems` |
+| Check `id` | What it tells you | Data |
+|---|---|---|
+| `unreviewed-values` | Values recorded from usage that nobody adopted, each with the command that keeps it | `unreviewedValues` |
+| `theme-config` | A `tailwind.config.*` that could not be loaded or was not read | `themeConfig`, `themeConfigsNotRead` |
+| `unscanned-styles` | Files with styles that dna neither checks nor reads as a source | `unscannedStyles` |
+| `token-scopes` | A custom property declared with more than one value | `redefinedTokens`, `tokenScopesHint` |
+| `token-sources` | Design token files: what was read, conflicts, files not read | `tokenSources` |
+| `scan-paths`, `inventory-dirs` | Config paths that match nothing or cannot work | `scanPathProblems`, `inventoryDirProblems` |
+| `contrast` | Results for the identity's contrast `pairs` | `contrast` |
+| `unused-tokens` | Custom properties used nowhere dna reads. Information only | `unusedTokens` |
 
-Since 0.2.23 (including 0.2.22's changes):
+See [Commands → dna doctor](/docs/dna/cli/commands#dna-doctor) for what each line means and how to settle it.
 
-| Check `id` | Present when | Status | Data on the check |
-|---|---|---|---|
-| `typescript` | Always | `ok`, `warn` (dna's copy used because the project's could not be) or `missing` (a JS/TS file in scope, no TypeScript found) | `typescript: { version, origin, file, note? }` or `{ version: null, origin: null, reason }` |
-| `inventory-dirs` | An `inventory.dirs` entry reads nothing | always `warn` | `inventoryDirProblems` |
-| `token-sources` | A `.json` / `.tokens` file is among the `tokenSources`, an unsupported token source is matched, or the config sets `tokenAxes` | `warn` or `ok` (a mode pair alone stays `ok`) | `tokenSources: { spec, files, tokens, byAxis, alsoDeclared, modes, conflicts, notRecorded, filesNotRead, tokenAxes? }` |
-
-The `identity` check also carries `unreadText` (`[{ line, rule?, kind, text }]`) when the identity holds text the parser does not read, and is `unknown` when git times out while counting staleness or the ds-lint config cannot be read; staleness is counted over the same scope as `dna_check`. The `theme-config` check names theme keys whose functions fail (`themeKeysFailing`).
-
-`summary.warn` rises with each `warn` check. All of these are advisory — see [Commands → dna doctor](/docs/dna/cli/commands#dna-doctor) for what each one means and how to settle it.
-
-**When to call it:** To confirm dna is wired into a project — hook, agent block, MCP registration — before relying on it, and to list the unreviewed values a `dna_check` only counts.
+**When to call it:** to confirm the setup before relying on it, and to list the unreviewed values `dna_check` only counts.
 
 ---
 
 ## dna_start_preview
 
-Preview what `dna start` would extract and write — WITHOUT writing anything to disk.
+Show what `dna start` would extract, without writing it.
 
-**Parameters:**
+**Parameters:** `force` (boolean, default `false`): preview `dna start --force`, for a project that already has an identity. Without it, such a project returns `"status": "no-op"`.
 
-| Parameter | Type | Default | Description |
-|---|---|---|---|
-| `cwd` | string | workspace root | Absolute path to the project root. |
-| `force` | boolean | `false` | Preview as if `--force` were passed (show draft even when identity.yaml exists). |
-
-**Returns:** the palette (declared + observed-in-usage), type scale, spacing grid/scale, radius scale/idioms, Tailwind color families, and per-value provenance annotations — as structured data.
+**Returns** (trimmed):
 
 ```json
 {
-  "status": "preview",
-  "palette": {
-    "brand": { "value": "hsl(38 47% 48%)", "from": "code", "at": "2026-08-10" }
+  "status": "draft",
+  "wouldWrite": {
+    "identityPath": "/home/me/web/.dna/identity.yaml",
+    "starterConfigPath": "/home/me/web/ds-lint.config.json"
   },
-  "scales": {
-    "type": { "body": { "value": 14 }, "display-xl": { "value": 34 } },
-    "spacing": { "value": 4 },
-    "spacingScale": [4, 8, 12, 16, 24, 32],
-    "radius": { "value": 4 }
+  "palette": [
+    {
+      "name": "brand",
+      "value": "#2e7d32",
+      "declared": true,
+      "theme": { "file": "tailwind.config.js", "key": "theme.colors.brand" },
+      "provenance": { "from": "code", "at": "2026-12-28", "reason": null }
+    }
+  ],
+  "spacing": {
+    "grid": 4,
+    "provenance": { "from": "code", "at": "2026-12-28", "reason": null },
+    "scale": [8, 16],
+    "adopted": []
   },
-  "families": { "allowed": [] }
+  "spacingObserved": [
+    {
+      "name": "spacing-13",
+      "px": 13,
+      "count": 1,
+      "provenance": { "from": "code", "at": "2026-12-28", "reason": null }
+    }
+  ]
 }
 ```
 
-`skipped` (`{ count, byReason, files: [{ file, reason, detail }] }`) names everything the extraction looked at and did not put in the draft; an observed colour it could not name carries `ignored` when a `ds-lint-ignore` already covers some of its sites. `redefinedTokens` lists every custom property declared with more than one value. When the config sets `tokenScopes`, the payload carries a `tokenScopes` block (`{ prefer, problems, unmatched, outsidePreferred }`) and each `redefinedTokens` row a `reason` (`"tokenScopes.prefer"` or `"last-declared"`).
+| Field | Meaning |
+|---|---|
+| `identityContent` | The whole file, exactly as `dna start` would write it |
+| `starterConfig` | The `ds-lint.config.json` it would propose, or `null` when there is one |
+| `summary` | One line of counts, as the CLI prints it |
+| `typeScale`, `radiusScale`, `radiusIdioms`, `declaredScale`, `fontSizeObserved`, `families` | The other parts of the draft |
+| `skipped` | What was looked at and left out, with the reason |
+| `redefinedTokens` | Custom properties declared with more than one value |
+| `forceDiff` | With `force`: the difference from the identity on disk, as printed `lines` and as data |
 
-Added since 0.2.21 (0.2.22 was never published, so all of these arrive with 0.2.23):
+It reads the whole codebase and runs the theme config, so it can take a minute or more on a large project.
 
-| Field | Shape | Present when |
-|---|---|---|
-| `forceDiff` | `{ lines, diff }` | `force: true` over an existing identity. `lines` is the diff `dna start --force --all` prints; `diff` is the same comparison as data (per axis `added`, `removed`, `valueChanged`, `valueReformatted`, `provenanceChanged`, `annotationChanged`, plus the hand-written notes and comments it would not carry forward) |
-| `fileForm` | `{ eol: "\n" \| "\r\n" \| "\r", bom, finalNewline }` | Always. `identityContent` is now the file exactly as `dna start` would write it, in the form of the file on disk (LF, no BOM and a final newline when there is none). A client that normalised it to LF itself should read `fileForm` |
-| `eolNormalised` | a count | The file on disk mixes CRLF and LF and would be written as LF |
-| `dtcg` | `{ spec, files, recorded, byAxis, alsoDeclared, modes, tokenAxes? }` | A design token file is among the `tokenSources` |
-| `inventoryDirsNotFound` | `{ searched, configFile }` | No folder named `components/` was found for `inventory.dirs` |
-| `themeKeysFailing` | — | A theme key dna does not read has a function that throws, looks itself up or never returns |
-| `spacingScaleUndeclared` | — | `--force` keeps `scales.spacingScale` values no loaded theme declares |
-
-The call can take a minute or more on a large project: it reads the whole codebase and executes the theme config. The preview never asks and never writes; whether `dna start` would make the changes outside `.dna/` depends on how it is run (see [Commands → dna start](/docs/dna/cli/commands#dna-start)).
-
-**When to call it:** To show a user what `dna start` is about to set up before they run it themselves. `dna start` (CLI, user-initiated) is the only thing that actually writes.
+**When to call it:** to show someone what `dna start` will record before they run it, or what `dna start --force` would change.

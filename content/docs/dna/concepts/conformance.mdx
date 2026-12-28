@@ -1,90 +1,123 @@
 ---
 title: "Conformance"
-description: "How dna check verifies design identity across source code and rendered output."
+description: "How dna judges a value against your own design system, what blocks a commit, and what each exit code means."
 ---
 
 # Conformance
 
-`dna check` runs in layers. Each layer catches a different class of violation. You can run all layers or target specific ones with `--only`.
+`dna check` compares the values in your code with your own design system. It does not apply a fixed style guide: it learns the system from what you declare and what you use, then judges each value against that.
 
-## The four layers
+## Declared, convention, suspect
 
-### 1. Lint (source)
+Every spacing, font size, radius, colour and font family in use falls into one of three tiers:
 
-Static analysis of CSS, SCSS, LESS, Tailwind, and JSX source files — `.scss` and `.less` are parsed with their own syntaxes (`postcss-scss`, `postcss-less`), the same way `dna start` reads them. Framework-agnostic: a raw hex value is flagged whether it came from `bg-[#4A90D9]`, `color:#4A90D9`, or a CSS module. The rules are applied to a normalized intermediate representation — not the source syntax. JS/TS files are read with the project's own `typescript` (else the copy next to dna); a file that cannot be read or parsed is a named skip, and the headline is then `⚠`, never `✓`. The same goes for a design token file in `tokenSources` that is not read, and a token declared with two different values.
+| Tier | What puts a value there | Legal? |
+|---|---|---|
+| **Declared** | A custom property, a design token file, your Tailwind theme, a framework default you kept, or a `dna allow` | Yes |
+| **Convention** | Not declared, but used at least 3 times in at least 2 files, and not a near miss of a declared value | Yes |
+| **Suspect** | Everything else | It is a finding, unless it is a spacing value on your grid |
 
-Caught by lint:
-- **`color-family-allowlist`** — colors not in the identity palette
-- **`off-grid-spacing`** — spacing off the grid, every value of a multi-value declaration included; supports `mode: "grid"` (divisibility, the default) or `mode: "scale"` (exact membership in a declared scale)
-- **`arbitrary-values`** — Tailwind bracket syntax (`p-[14px]`)
-- **`prefer-semantic`** — using primitive tokens directly when a semantic alias exists
-- **`prefer-token`** — a raw literal that matches an identity value; use the token
-- **`prefer-token-class`** — Tailwind arbitrary color (`bg-[#hex]`) where a token class exists
-- **`prefer-scale-step`** — a value that should be one of the declared scale steps
-- **`font-family-allowlist`** — a font family that is not in the identity's `fonts` block (warn; active once the identity has the block)
-- **`typography-role`** — display-scale tokens in body contexts and vice versa
-- **`ghost-tokens`** — `var()` references to tokens that don't exist in the identity
+dna works out the spacing **grid** from the values you already use. Every run prints the result:
 
-See the [Rules Reference](/docs/dna/rules/reference) for each rule's details and configuration.
+```
+ℹ learned system: 14 values in use — 13 declared, 0 convention (at least 3 uses in at least 2 files), 1 suspect (learned engine)
+ℹ grid: 4px — inferred: every one of the 46 uses of 4 declared or convention spacing values is a multiple of 4px (learned engine)
+```
 
-### 2. cn-merge guard
+Declaring outranks using. A 13px next to a declared 12px never becomes a convention, however often it appears.
 
-Detects class-merge helpers (`cn()`, `clsx()`, `twMerge()`) being used in ways that could silently strip design token classes at runtime — for example, a dynamic merge that overwrites a type-scale class with an arbitrary value.
+The usage counts are in `.dna/usage.json`, which you commit. The hook reads the committed counts, so a change cannot make its own value a convention by repeating it. Refresh them on a clean tree with `dna check --audit --record`. A project with fewer than 10 styled files or 50 uses has no convention tier: only declared values, and spacing on the grid, are legal.
 
-### 3. Rendered conformance
+## What blocks and what warns
 
-The most thorough layer. Spawns a headless Chrome instance (via `puppeteer-core`), renders your configured routes, and asserts that the identity is **actually applied** in computed styles — not just present in source.
+| Finding | When | Level |
+|---|---|---|
+| `off-system-near-miss` | The value is close to one of yours: within 2px, or a barely visible colour difference (ΔE 2) | **Error** when dna is confident, otherwise a warning |
+| `unusual-value` | Not declared, not a convention, not close to anything | Warning |
 
-This catches the case where source looks correct, but a class-merge helper, CSS override, or dynamic class strips the token class in the browser. Static lint cannot see this.
+dna is confident about two forms: a Tailwind arbitrary class (`p-[13px]`, `text-[#3b82f5]`) and a `font-size` in a stylesheet. Even those only warn when the value was already in the file before your change, or when the project already uses it at least 7 times in at least 3 files next to a declared value.
+
+The line says why something was held back:
+
+```
+warn   off-system-near-miss src/components/Promo.module.css:1  padding: 13px 16px (13px) → off-system near-miss; to keep it: … (did you mean 12px? 1px from the declared value 12px) (warning: not a confident block)
+```
+
+To change the balance, in `ds-lint.config.json`:
+
+```json
+{
+  "rules": {
+    "off-system-near-miss": { "block": "all" },
+    "unusual-value": "error"
+  }
+}
+```
+
+`block` is `"confident"` (the default), `"all"` or `"none"`. Other rules look at how a legal value is written, or at your Tailwind classes: see the [Rules Reference](/docs/dna/rules/reference).
+
+### A closed design system
+
+By default, the defaults of a framework you use are legal: with Tailwind, that is its palette, sizes and spacing steps. If only your own tokens should be legal, close the axes that matter:
+
+```json
+{ "learn": { "closed": ["color", "fontSize"] } }
+```
+
+The axes are `color`, `fontSize`, `spacing`, `radius` and `fontFamily`; `true` closes all of them. On a closed axis every finding is an error. Use an object for other levels: `{ "color": "error", "spacing": "warn" }`.
+
+## The layers
+
+| Layer | What it checks | Needs |
+|---|---|---|
+| `lint` | Values in CSS, SCSS, Less, JSX and Tailwind classes, as above | Nothing for stylesheets; TypeScript 5 for JS/TS |
+| `cn` | That your class-merge helper does not drop token classes | `cn.module` in `ds-lint.config.json` |
+| `render` | That token classes compute to the token's value in a real browser | `check-rendered.config.json`, `puppeteer-core`, Chrome |
+| `manifest` | That a page has the sections its Figma frame has, in order | `manifest.config.json` and a manifest from `dna gen-manifest` |
+
+A plain `dna check` runs every layer you have configured. Choose with `--only`:
 
 ```bash
-dna check --only=render
-```
-
-Requires `puppeteer-core` peer and a running Vite dev server (or `dna check` spawns one internally).
-
-### 4. Structural manifests
-
-Validates screen layouts against committed Figma frame dumps (`.dna/frames/`). Checks that major sections and their vertical order match what the design specifies. Generated by `dna gen-manifest`.
-
-## Tri-state discipline
-
-Every check has exactly three outcomes — never just pass/fail:
-
-```
-✓ lint — checked 47 files, 0 violations
-  (always shows what was verified)
-
-— render — skipped: no scopePaths changed since last check
-  (explains why it skipped; never shown as a green pass)
-
-✗ lint — 3 violations
-  (lists every violation with file, line, value, hint)
-```
-
-A check that returns success without doing work is a bug — it would make a green result untrustworthy. DNA enforces this across every code path.
-
-## Diff-default mode
-
-By default, `dna check` is diff-aware: it skips a layer if none of the files in that layer's scope have changed since the last check. This keeps CI fast on incremental changes.
-
-Run with `--audit` to check the entire tree regardless of what changed:
-
-```bash
-dna check --audit
-```
-
-## Running specific layers
-
-```bash
-dna check --only=lint
-dna check --only=render
-dna check --only=manifest
 dna check --only=lint,cn
+dna check --only=render
 ```
+
+The pre-commit hook runs `lint` and `cn`, plus a search for rebuilt components, which warns by default. `render` and `manifest` are too slow for every commit: run them in CI.
+
+## What a run compares
+
+- `dna check` checks the lines you changed since the last commit.
+- The hook checks the staged content, exactly what the commit will hold.
+- `dna check --base=<ref>` checks what changed since that ref. Use it on pull requests.
+- `dna check --audit` checks everything.
+
+In the first three, only something your change added can block.
+
+## Pass, fail, or nothing checked
+
+A check that read nothing has not passed. dna keeps the three results apart, in the output and in the exit code:
+
+| Exit code | Meaning |
+|---|---|
+| `0` | No errors (warnings are allowed), or your change held nothing dna reads |
+| `1` | An error finding, or a real failure such as a config that cannot be read |
+| `2` | dna was asked to check something and checked nothing |
+
+```
+check:rendered — nothing to check (no check-rendered config)
+  ✗ dna check — nothing was checked: render was asked for with --only and checked nothing (no-config) — exit 2 (pass --allow-empty to exit 0 when nothing is checked)
+```
+
+An `--audit` that finds no files to read also exits 2. The hook never fails a commit for this reason. A project with no identity yet exits 0 and tells you to run `dna start`.
+
+The headline follows the same idea. `✓` means everything in scope was read and is clean. `⚠` means there are warnings, or something was not read, and the lines below name it. A `⚠` run can exit 0, so a script should read `dna check --json` instead of matching the headline.
+
+## The old engine
+
+`"engine": "old"` in `ds-lint.config.json` brings back the earlier fixed rules, such as `off-grid-spacing` and `arbitrary-values`. See [Upgrading](/docs/dna/getting-started/upgrading#keep-the-old-engine) before you choose it.
 
 ---
 
 ## Next steps
 
-See the full list of rules in the [Rules Reference](/docs/dna/rules/reference).
+See the rules one by one in the [Rules Reference](/docs/dna/rules/reference), or what dna records about your system in [Design Identity](/docs/dna/concepts/identity).

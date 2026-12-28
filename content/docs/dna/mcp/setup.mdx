@@ -5,57 +5,75 @@ description: "Connect the DNA MCP server to Claude Code, Cursor, or Windsurf."
 
 # MCP Setup
 
-## One command (Claude Code)
+## With dna init
+
+Install dna in the project, then run `init`:
+
+```bash
+npm i -D @calibrate-ds/dna
+npx --no @calibrate-ds/dna init
+```
+
+Along with the identity, the pre-commit hook and the agent instructions, it adds a `"dna"` entry to the project's `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "dna": {
+      "command": "npx",
+      "args": ["--no", "@calibrate-ds/dna", "mcp"]
+    }
+  }
+}
+```
+
+`--no` makes npx run only the project's own install and never download one. With a global dna, the entry is `dna mcp` instead. Commit `.mcp.json` so your team gets the server too.
+
+An existing `.mcp.json` keeps its other servers and its formatting, and nothing is added when a server there already runs `dna mcp`. `init` never touches user-level or editor-wide configs. In a shell with no terminal (an agent, CI), add `--yes`.
+
+Restart your client, then ask: *"Run dna_doctor"*. Its `mcp-config` line should be `ok`.
+
+## Manual config
+
+**Claude Code** reads the project's `.mcp.json` above. To register a global dna for yourself instead:
 
 ```bash
 claude mcp add dna -- dna mcp
 ```
 
-This registers `dna mcp` as a project-scoped MCP server in Claude Code. Restart the session once to pick it up, then ask: *"Run the DNA setup checklist"* — Claude will confirm the connection with a live status report.
+**Cursor** (`.cursor/mcp.json`) and **Windsurf** (`~/.codeium/windsurf/mcp_config.json`) take the same `mcpServers` entry. For a dna installed in the project:
 
-## Manual config (all IDEs)
-
-Add the following to your IDE's MCP config file:
-
-**Claude Code** — `.mcp.json`:
 ```json
 {
   "mcpServers": {
     "dna": {
-      "command": "dna",
-      "args": ["mcp"]
+      "command": "npx",
+      "args": ["--no", "@calibrate-ds/dna", "mcp"]
     }
   }
 }
 ```
 
-**Cursor** — `.cursor/mcp.json`:
-```json
-{
-  "mcpServers": {
-    "dna": {
-      "command": "dna",
-      "args": ["mcp"]
-    }
-  }
-}
+For a global install, use `"command": "dna"` and `"args": ["mcp"]`. Windsurf's file is shared by every project, so prefer a global install there. In any other client, register the same command as a stdio server.
+
+`dna doctor` looks only at the project's `.mcp.json`. If you registered the server elsewhere, its `mcp-config` line does not see it.
+
+## Which project a call runs on
+
+The first of these that is set:
+
+1. the tool call's own `cwd` argument
+2. the server's `--cwd`
+3. the client's first workspace root, if the client offers roots (dna waits up to 3 seconds for the answer)
+4. the directory the server was started in
+
+If a client offers roots but gives no usable one, the call runs on the server's directory and the result ends with a line naming it:
+
+```
+dna mcp: this ran on /home/me/web, the server's working directory, because the client reported no workspace roots. That may not be the project meant. Pass `cwd` or start the server with --cwd to name it.
 ```
 
-**Windsurf** — `~/.codeium/windsurf/mcp_config.json`:
-```json
-{
-  "mcpServers": {
-    "dna": {
-      "command": "dna",
-      "args": ["mcp"]
-    }
-  }
-}
-```
-
-## Setting the project root
-
-By default, `dna mcp` uses the MCP client's workspace root, then the server process's own `cwd`. To pin it to a specific directory:
+To pin the server to one project:
 
 ```json
 {
@@ -68,25 +86,47 @@ By default, `dna mcp` uses the MCP client's workspace root, then the server proc
 }
 ```
 
+A `--cwd` that does not exist stops the server from starting (exit 1). A wrong `cwd` on a tool call does not fail: `dna_check` answers `"status": "no-identity"`.
+
+## Repositories you do not trust
+
+To read your theme, dna runs project code: `tailwind.config.*` and its plugins, the `cn()` helper named in your config, and, when the rendered check is configured, your Vite dev server. `--no-exec-config` stops all of it.
+
+Use a global dna, installed from outside the repository:
+
+```bash
+npm i -g @calibrate-ds/dna typescript@5
+claude mcp add dna -- dna mcp --no-exec-config
+```
+
+- **A tool call cannot override the flag.** A call that passes `execConfig: true` still runs nothing, and its result says so in an extra line.
+- **The check covers less.** The theme config is not read at all, so tokens declared only there are known only as far as the identity records them. `unknown-utility` and `contradicting-utilities` do not run.
+- **Do not use an `npx` entry or a dna installed in that repository**, and do not approve a `dna` server from its own `.mcp.json`. The repository controls what those run, so the flag cannot protect you.
+
+Without the flag, a single call can turn execution off with `execConfig: false`.
+
+## Choosing the engine
+
+`dna mcp --engine=old` makes the old rule engine the server's default. A call's own `engine` argument (`"learned"` or `"old"`) wins over it. To choose for the whole project, CLI and hook included, set `"engine"` in `ds-lint.config.json` instead.
+
 ## Troubleshooting
 
 **`dna mcp` hangs when run in a terminal.**
 
-Expected. `dna mcp` starts a stdio MCP server — it holds the process open waiting for JSON-RPC messages from a client. There is no output to see in a terminal without a client attached. Use `Ctrl+C` to exit. Under a client it exits on its own when the client goes away. Register it as an MCP server in your IDE instead.
+Expected. It is a stdio server waiting for a client to send JSON-RPC messages. Use `Ctrl+C` to exit. Under a client, it exits on its own when the client goes away.
 
-**`Cannot find package '@modelcontextprotocol/sdk'` when running `dna mcp`.**
+**The client says `ENOENT`, or the server fails to start.**
 
-This only occurs on a local git clone of the monorepo where `packages/dna` hasn't been installed separately. It does not occur on a real `npm install -g @calibrate-ds/dna`. Fix with:
+The entry runs `dna` but there is no `dna` on the `PATH` your client sees. Install it globally (`npm i -g @calibrate-ds/dna`), or use the `npx --no` entry with dna installed in the project. If `npx` or `node` itself is not found, which is common with nvm and an editor started from the desktop, use the absolute path to it as `command`.
 
-```bash
-cd packages/dna
-npm install
-```
+**The assistant isn't calling the tools on its own.**
 
-**The AI isn't calling DNA tools automatically.**
+Check that the instruction block is in `CLAUDE.md` or `AGENTS.md`: `dna doctor` has an `agent-block` line, and `dna agent-block` writes or refreshes it.
 
-Check that the cooperation instructions are in `CLAUDE.md`/`AGENTS.md`. `dna start` only proposes them: it writes the block on a yes at its prompt or with `--yes`, and a non-interactive run (an agent's shell, CI) only prints it. Run `dna agent-block` to insert or refresh the block; `dna doctor`'s `agent-block` line says whether it is there.
+**Results ignore a change to a file my Tailwind config imports.**
 
-**`dna mcp` exits 1.**
+The server re-reads `tailwind.config.*` when that file changes, but keeps what it imports as first loaded. Restart the server.
 
-Since 0.2.23 a few stdin and stdout failures end the server with one named stderr line and exit `1` instead of exiting silently: a request line over the MCP SDK's 10 MB stdio limit, stdin ending in the middle of a line (end every request with a newline), and the server's own stdout failing. A client that closes the server's stderr also ends it, on the next project `console.log`: leave stderr open, or set it to ignore.
+**The server exited with code 1.**
+
+The reason is usually on stderr, in your client's MCP log. If you wrote the client yourself: end every request with a newline, keep each under 10 MB, and leave the server's stderr open or set it to ignore. `console.log` output from your project's code goes to stderr, so it does not mix with tool results.

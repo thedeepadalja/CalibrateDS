@@ -1,307 +1,336 @@
 ---
 title: "Rules Reference"
-description: "All conformance rules — what they check, what they flag, how to fix each one."
+description: "How dna judges a value, the findings it raises, their default severities, and how to fix, keep or ignore each one."
 ---
 
 # Rules Reference
 
-Rules run during `dna check --only=lint`. Each rule targets a specific class of design drift.
+These findings come from the lint step of `dna check` (`dna check --only=lint` runs it alone). An error makes `dna check` exit 1, which stops the pre-commit hook. A warning prints and does not block.
 
-> **Severities are configuration, not constants.** Each rule's severity comes from your `ds-lint.config.json` (`"error"`, `"warn"`, or `"off"`). The severities shown below are common defaults — check your own config for what actually gates.
-
----
-
-## color-family-allowlist
-
-**Severity:** error
-
-Flags raw color literals that fall inside the palette hue ranges but aren't expressed as design tokens. The "allowlist" is your palette — any raw value close enough to a palette hue is considered a drift violation.
-
-**What it catches:**
-- Raw hex values: `#4F84D6`, `#bf8a40`
-- Raw rgb/rgba: `rgba(182, 141, 66, 0.1)`, `rgb(79, 132, 214)`
-- Raw hsl/hsla: `hsl(38 47% 48%)`
-
-**Where it looks.** A literal is linted in every position of a declaration value, not only in `color` / `background-color`: each gradient stop, the plain colour layers of a multi-layer `background`, `outline`, per-side and logical borders, `column-rule`, every `text-shadow` layer, `filter: drop-shadow()`, `mask-image`, a `var()` fallback (`var(--x, #fff)`), `color-mix()` / `light-dark()` arguments, and SCSS `$var` definitions. JS/TS inline `style` objects are read under the matching keys (`borderTop`, `outline`, `textShadow`, `filter`, `maskImage`, `backgroundImage`, …). The finding names the literal's innermost enclosing construct, e.g. `(gradient stop #abcdef)` or `(var() fallback #fff)`.
-
-**One literal, one finding.** A Sass-style `rgba(#abc, .5)` is a single finding on the call; its hex argument is not reported separately.
-
-**One colour, every opaque spelling** (since 0.2.23, from 0.2.22). An arbitrary class that spells a palette colour as opaque `rgb()` / `rgba()` (whole-number channels, commas or spaces, alpha 1 or 100%), `#rrggbbff` or `#rgbf` is a [`prefer-token-class`](#prefer-token-class) **warning** naming the token, not an error; in a declaration it is no finding (`prefer-token` is off by default). Translucent spellings and fractional channels are never the opaque colour and keep their error.
-
-**Relative colours** (`rgb(from #123456 r g b)`) are computed, never a palette value. Each declaration holding one gets one `relative-color-syntax` line, in every position, and no `color-family-allowlist` finding, on the relative colour or its origin. These lines never change the exit code.
-
-**Comments inside a colour.** Since 0.2.23 a CSS comment inside a colour function in `.css`, `.scss` or `.less` (`hsl(/*x*/ 120 50% 50%)`, inside a gradient stop) no longer hides the value: it is read exactly as the comment-free spelling. Printed values keep the comment as written.
-
-**Does not flag:**
-- Values in `:root` where tokens are defined
-- `transparent`, `currentColor`, `inherit`
-- Colors in the `excludePaths` config
-- A helper call that only shares a colour function's name — `color(primary)`, `rgb(a)`, `hsl(brand)`. A call is a colour only with a colour function's arguments
-
-**Example finding:**
-```
-color-family-allowlist  error
-  src/components/Badge.module.css:22
-  rgba(182, 141, 66, 0.1)
-  hint: use var(--brand)
-```
-
-**Fix:** Replace the literal with the appropriate CSS custom property.
-
-```css
-/* before */
-background: rgba(182, 141, 66, 0.1);
-
-/* after */
-background: color-mix(in srgb, var(--brand) 10%, transparent);
-```
+dna does not hold your code to a fixed list of rules. It learns your design system from your tokens and your usage, then judges each value against it.
 
 ---
 
-## off-grid-spacing
+## How a value is judged
 
-**Severity:** error
+dna judges spacing, font sizes, radii, colours and font families. Widths and heights are not judged. Every value lands in one of three tiers:
 
-Flags spacing values that don't land on the extracted grid unit. If your grid is `4px`, any margin, padding, gap, or size that isn't a multiple of 4 is an error.
+| Tier | What it means | Result |
+|---|---|---|
+| **Declared** | Your system names it: a custom property, a Tailwind theme value, a design token file, a TS/JS theme object, an SCSS or Less variable, or a `dna allow` entry. A framework's defaults (Tailwind's palette, type sizes and spacing steps) count too, unless your theme replaces them | Legal |
+| **Convention** | Not declared, but used at least 3 times in at least 2 files, and not a near miss of a declared value | Legal |
+| **Suspect** | Everything else | A finding, unless one of the exceptions below makes it legal |
 
-**What it catches:**
-- `padding: 6px` on a 4px grid
-- `margin-top: 10px` on an 8px grid
-- Tailwind classes like `p-[13px]` or `gap-[6px]`
-- Since 0.2.21, **every value of a multi-value declaration**: each length of `padding`, `margin`, `gap`, `inset` and their per-side and logical longhands in `.css` / `.scss` / `.less`, and of the keys `padding`, `margin`, `gap`, `rowGap`, `columnGap`, `inset` in a JS/TS style object, is checked on its own — one finding per distinct off-grid value. 0.2.20 read a declaration only when its whole value was one length
-- Negative values, like positive ones (`margin: -3px` is off-grid, `-4px` is not)
+**The near-miss distance** is 2px for a length and ΔE 2 for a colour. A value that close to a declared one never becomes a convention, however often it is used. Change the distance with `nearMatch.lengthPx` and `nearMatch.colorDeltaE`.
 
-**Does not flag:**
-- The `exceptions` — `0`, `1` and `2` by default: hairlines and the half-step, matched on magnitude and on the px value (`1px`, `-2px`, `0.125rem`, `p-0.5`)
-- A value you adopted with `dna allow spacing <px> --why "…"`, and its negative
-- `em` lengths — an `em` is relative to a font size dna does not know, so it is not converted to px and raises no finding on any axis. In `padding: 0.5em 13px` the `13px` is still checked. `rem` is read at 16px
-- `auto`, percentages, keywords, `var()`, and anything inside `calc()` / `min()` / `max()` / `clamp()` or a preprocessor expression
-- Values in `excludePaths`
+**The inferred grid** applies to spacing. It is the largest step that at least 90% of your declared and convention spacing uses are multiples of. A multiple of the grid is legal even if nobody declared it. Each run prints the grid and the tier counts:
 
-**Example finding:**
 ```
-ERROR  off-grid-spacing  src/card.css:3  padding: 13px 15px (13px) → not a multiple of 4; to keep it: dna allow spacing 13 --why "…"
-ERROR  off-grid-spacing  src/card.css:3  padding: 13px 15px (15px) → not a multiple of 4; to keep it: dna allow spacing 15 --why "…"
+ℹ learned system: 10 values in use — 10 declared, 0 convention (at least 3 uses in at least 2 files), 0 suspect (learned engine)
+ℹ grid: 4px — inferred: every one of the 44 uses of 4 declared or convention spacing values is a multiple of 4px (learned engine)
 ```
 
-Every finding ends with its keep step. A value a declaration repeats (`margin: 7px 8px 7px`) is reported once.
+**Always legal:** zero, and spacing of 1px and 2px (`exceptions` on `off-grid-spacing` changes that list). Lengths in `em` are not judged, because dna does not know the font size they depend on.
 
-**Fix:** Round to the nearest grid multiple — or, when the value is a decision, record it with `dna allow spacing <px> --why "<reason>"`.
+A few things that surprise people:
 
-```css
-/* before — 4px grid */
-padding: 6px 10px;
+- **Conventions come from recorded counts.** A diff or hook run reads `.dna/usage.json`, so a value your change adds three times does not make itself legal. Refresh the file with `dna check --audit --record` and commit it.
+- **Small repositories have no convention tier.** Below 10 style-bearing files or 50 uses, only declared values, grid multiples and the exceptions above are legal.
+- **One or two declared steps are too few to measure against.** An axis where your project declares fewer than 3 steps does not use them as near-miss targets.
+- **A declared colour with an alpha is a different value.** `rgba(51,102,204,.1)` is an `unusual-value` even when `#3366cc` is a token.
 
-/* after */
-padding: 8px 12px;
-```
-
-**`exceptions`.** Default `[0, 1, 2]`. Override per project; `[]` restores strict divisibility. A rule entry that does not mention the key keeps the default.
+The thresholds are config. These are the defaults, except `grid`, which pins the grid in px. Leave it out to infer it.
 
 ```json
-"off-grid-spacing": { "severity": "error", "exceptions": [] }
+{
+  "learn": {
+    "conventionMinUses": 3,
+    "conventionMinFiles": 2,
+    "smallRepoFiles": 10,
+    "smallRepoUses": 50,
+    "grid": 4
+  }
+}
 ```
 
-**Modes.** By default the rule checks **grid divisibility, not scale membership**: at `grid: 4`, `p-11` (44px) passes because `44 % 4 === 0`, even if 44 was never a declared step. Opt into strict membership with `mode: "scale"`:
+---
+
+## off-system-near-miss
+
+**Severity:** error when dna is confident, otherwise warning
+
+The value is within the near-miss distance of one your system declares, or of a convention used at least as often. It was probably meant to be that one.
+
+```
+ERROR  off-system-near-miss src/New.tsx:2  p-[13px] → off-system near-miss; to keep it: dna allow spacing 13 --why "…" (did you mean 12px? 1px from the declared value 12px)
+warn   off-system-near-miss src/new.css:1  padding: 13px → off-system near-miss; to keep it: dna allow spacing 13 --why "…" (did you mean 12px? 1px from the declared value 12px) (warning: not a confident block)
+```
+
+**It blocks** in two forms only:
+
+- a Tailwind arbitrary class: `p-[13px]`, `text-[#3367cc]`, `rounded-[7px]`, `text-[15px]`
+- a `font-size` declaration in a stylesheet
+
+**It only warns** in these cases, and the line says which:
+
+| Ending of the line | Why |
+|---|---|
+| `not a confident block` | Any other form: a stylesheet's `padding` or `color`, or a style object |
+| `already in this file before the change` | The file already had this value before your change (diff and hook runs) |
+| `used 9× in 3 files; near the declared 14px …` | The recorded counts show at least 7 uses in at least 3 files, so it looks like a house value |
+
+To make every near miss block, or none:
 
 ```json
-"off-grid-spacing": { "severity": "error", "mode": "scale", "scale": [4, 8, 12, 16, 24, 32] }
+{ "rules": { "off-system-near-miss": { "block": "all" } } }
 ```
 
-In scale mode a value must be an exact member of the declared array — plus the `exceptions` and your adopted values, and the negative of a scale step is on the scale (`-mt-2` with 8 on the scale). The array resolves from (most specific wins): the rule config's own `scale`, else the identity's `scales.spacingScale` (written by `dna start` when your `tailwind.config.*` declares a real `theme.spacing`, or, since 0.2.23, from the spacing tokens of a [design token file](/docs/dna/concepts/identity#design-token-files-dtcg)). If `mode: "scale"` is set but neither source resolves, the rule falls back to the grid check rather than silently going permissive.
+`block` takes `"confident"` (the default), `"all"` or `"none"`.
+
+**Fix:** use the value it names, or keep yours with the `dna allow` command on the line.
 
 ---
 
-## arbitrary-values
+## unusual-value
 
 **Severity:** warning
 
-Flags Tailwind arbitrary-value syntax (`p-[13px]`, `text-[#abc]`) that bypasses the design scale. Arbitrary values are a design escape hatch — fine in prototypes, but each one is a point where design tokens can't enforce constraints.
+The value is not declared, not a convention, and not close to anything that is. The line says what it is missing:
 
-**What it catches:**
-- `class="p-[13px]"`, `class="w-[342px]"`, `class="text-[#4F84D6]"`
-- Combined classes like `class="flex gap-[6px] items-center"`
+```
+warn   unusual-value        src/new.css:4  color: #e11d48 → unusual value; to keep it: dna allow color #e11d48 --as <name> --why "…" (neither declared nor a convention: not in the counts; a convention needs 3 uses in 2 files)
+warn   unusual-value        src/New.tsx:2  p-[37px] → unusual value; to keep it: dna allow spacing 37 --why "…" (neither declared nor a convention: not in the counts; a convention needs 3 uses in 2 files; off the 4px grid)
+```
 
-**Fix:** Use a configured Tailwind scale value, or add the value to the scale.
+It never blocks by default. To make it block everywhere:
 
-```tsx
-/* before */
-<div className="p-[13px]">
+```json
+{ "rules": { "unusual-value": "error" } }
+```
 
-/* after */
-<div className="p-3">   {/* 12px, nearest grid step */}
+To make it block on some axes only, close those axes.
+
+---
+
+## Closed design systems
+
+By default a framework's defaults are legal, so `bg-violet-500` and `text-sm` pass in a Tailwind project that keeps them. If only your own tokens should be legal, close the axes in `learn.closed`:
+
+```json
+{ "learn": { "closed": true } }
+```
+
+`true` closes every axis at error. You can also list axes, or set a level for each:
+
+```json
+{ "learn": { "closed": ["color", "fontSize"] } }
+```
+
+```json
+{ "learn": { "closed": { "color": "error", "spacing": "warn", "radius": false } } }
+```
+
+The axes are `color`, `fontSize`, `spacing`, `radius` and `fontFamily`. On a closed axis:
+
+- a framework default is legal only when your project declares or adopts it, never through use alone
+- `unusual-value` and `off-system-near-miss` are raised to at least the axis's level. At error, a stylesheet's `padding: 13px` blocks as well, but a value already in the file before your change still only warns
+- your tokens, adopted values, conventions and grid multiples stay legal
+
+---
+
+## Other rules
+
+| Rule | Default | What it flags |
+|---|---|---|
+| [`prefer-token-class`](#prefer-token-class) | warn | An arbitrary class for a value your system already has a token or step for |
+| [`unknown-utility`](#unknown-utility) | warn | A Tailwind class that does not exist, with a real one close by |
+| [`contradicting-utilities`](#contradicting-utilities) | warn | Two classes in one string that set the same property |
+| [`ds-lint-ignore-syntax`](#ignoring-a-finding) | warn, cannot be configured | A broken ignore block |
+| [`raw-value`](#raw-value) | off | A convention that bypasses a declared token |
+| [`prefer-token`](#prefer-token) | off | A CSS colour literal that a token holds |
+| [`prefer-semantic`](#prefer-semantic) | off | A primitive token used where a semantic one exists |
+| [`typography-role`](#typography-role) | off | A type token used outside your type components |
+
+### prefer-token-class
+
+The value is legal, but a token or step already holds it. The line names every token that does.
+
+```
+warn   prefer-token-class   src/New.tsx:2  bg-[#3366cc] → use your "color-brand" palette token instead of the arbitrary class
+warn   prefer-token-class   src/New.tsx:2  p-[12px] → use your 12px spacing step instead of the arbitrary class
+```
+
+`dna check --fix` can rewrite an arbitrary colour class when exactly one token holds the colour.
+
+### unknown-utility
+
+A class with a colour, spacing, radius or type prefix that your installed Tailwind does not generate, when a real class is at most two edits away. An unknown class with nothing close to it is not reported.
+
+```
+warn   unknown-utility      src/New.tsx:3  text-heding → did you mean text-heading?
+```
+
+### contradicting-utilities
+
+Two classes in the same string, with the same variants, that set the same property, so one has no effect. `md:p-2 p-4` is not a contradiction, and neither are the two branches of a conditional.
+
+```
+warn   contradicting-utilities src/New.tsx:4  text-sm text-lg → both set font-size, line-height: twMerge() keeps the later one, text-lg; remove text-sm
+```
+
+Both Tailwind rules exist only in a project with a Tailwind setup, and both ask your installed Tailwind (3 or 4). If it is not installed, dna says the rule did not run and the headline shows `⚠`. `contradicting-utilities` also needs `tailwind-merge` or a configured `cn.module`.
+
+### raw-value
+
+Off by default. It reports two kinds of value that are legal only because they are conventions:
+
+- a raw length in a CSS Module, on an axis where you declare at least 3 steps
+- a declared colour written as a literal with an alpha. Greys, black and white are left out
+
+```
+warn   raw-value            src/z.module.css:1  padding: 36px → raw value in a CSS Module: legal only as a convention of this project, not one of the 4 spacing steps it declares; use the token, or to keep it: dna allow spacing 36 --why "…"
+```
+
+Turn it on with `"raw-value": "warn"`.
+
+### prefer-token
+
+Off by default. A colour literal in a stylesheet or style object that equals a palette token, such as `background: #3366cc`. With it on, `dna check --fix` can also rewrite a CSS colour to `var(--token)` when exactly one custom property holds it.
+
+### prefer-semantic
+
+Off by default. It needs a tiered system, which dna infers from aliases such as `--primary: var(--blue-500)`.
+
+```
+warn   prefer-semantic      src/new.css:1  color: var(--blue-500) → use primary
+```
+
+### typography-role
+
+Off by default. It flags a type token used outside the files that are your type components. List those files first, or every use is flagged:
+
+```json
+{ "rules": { "typography-role": { "severity": "warn", "allowFiles": ["src/components/Heading.tsx"] } } }
+```
+
+### Reported outside the lint rules
+
+- **Contrast pairs.** `dna doctor` measures the text and background pairs you list under `pairs:` in `.dna/identity.yaml` against WCAG AA. dna never guesses a pair, and a failing one never changes the exit code. `use` is `text` (4.5:1), `large-text` (3:1) or `ui` (3:1).
+
+  ```yaml
+  pairs:
+    - { fg: color-ink, bg: color-brand, use: text }
+  ```
+
+  ```
+  ⚠ contrast: 1 contrast pair: 0 pass, 1 below the threshold, 0 not checked
+      color-ink on color-brand (text): #111827 on #3366cc is 3.31:1, needs 4.5:1
+  ```
+
+- **`cn()` dropping your classes.** `dna check --only=cn` checks that your `cn()` helper keeps a custom size class next to a custom colour class (`text-heading text-primary`). It runs when the config names the helper: `"cn": { "module": "src/lib/cn.ts" }`. A dropped class is an error.
+- **Relative colours.** `rgb(from #123456 r g b)` is computed, so dna names it on a `relative-color-syntax` line and does not judge it.
+
+---
+
+## Rules from the old engine
+
+These rules judge values themselves only under `"engine": "old"` in `ds-lint.config.json` (or `--engine=old` for one run). They compare against fixed constants instead of the learned system.
+
+Setting a severity for one on the default, learned engine does not run the old check. It makes the learned verdict stricter:
+
+| Rule | Old engine default | Turned on in the learned engine |
+|---|---|---|
+| `color-family-allowlist` | error | Closes `color`. Families in `allowedFamilies` stay legal |
+| `builtin-type-size` | warn | Closes `fontSize` |
+| `font-family-allowlist` | warn | Closes `fontFamily` |
+| `arbitrary-values` | error | An arbitrary spacing, size or radius value is no longer legal just because a framework step or the grid has it |
+| `off-grid-spacing` | error | A spacing value off your recorded grid is no longer legal just because a framework step has it |
+| `prefer-scale-step` | warn | The same, for stylesheet spacing off the scale set by `off-grid-spacing`'s `mode: "scale"` |
+| `ghost-tokens` | warn | Runs again on `dna check --audit`, always as a warning |
+
+Apart from `ghost-tokens`, the findings still print as `unusual-value` or `off-system-near-miss`, at no less than the severity you set. An `ℹ` line names what each rule changed.
+
+- **The starter config does not count.** The `color-family-allowlist` entry `dna start` writes, with an empty `allowedFamilies`, closes nothing. Adding a family to that list closes `color`.
+- **`learn.closed` wins.** Once you write it, these value rules no longer close or narrow anything. If one is on and `learn.closed` does not mention its axis, the headline shows `⚠` and ends with, for example, `· builtin-type-size not run`.
+
+### font-family-allowlist
+
+The learned engine reports a font outside your system as `unusual-value`. Under the old engine the same usage is `font-family-allowlist`. Both need a `fonts:` block in `.dna/identity.yaml`, and both judge only the first non-generic family in the stack.
+
+```
+warn   unusual-value        src/new.css:7  font-family: "Lora", serif → "Lora" → unusual value; to keep it: dna allow font "Lora" --why "…" (neither declared nor a convention: not in the counts; a convention needs 3 uses in 2 files)
+```
+
+If your identity has no `fonts:` block, `dna start --force` adds one when it finds a family. Fonts loaded only through an HTML `<link>`, a CSS `@import url()` or `next/font/local` are not read.
+
+### ghost-tokens
+
+A ghost token is a custom property you declare and nothing uses. By default `dna doctor` lists them on its `unused-tokens` line, as information. Set `"ghost-tokens": "error"` to have `dna check --audit` list them too. They print as warnings whatever severity you set, and never change the exit code. It does not look for the opposite case, a `var()` that points at a token nobody declared.
+
+To keep an unused token, give a reason under its bare name:
+
+```json
+{ "rules": { "ghost-tokens": { "allow": { "legacy-ink": "kept for the old theme" } } } }
 ```
 
 ---
 
-## prefer-semantic
+## Keeping a value
 
-**Severity:** warning
-
-Flags direct use of primitive tokens where a semantic alias exists. If your identity has both `--yellow-500` and `--warning`, using `--yellow-500` in a component context is a drift signal.
-
-**Example finding:**
-```
-prefer-semantic  warning
-  src/components/Alert.tsx:14
-  var(--yellow-500)
-  hint: prefer var(--warning)
-```
-
----
-
-## prefer-token
-
-**Severity:** warning
-
-Flags font-size, font-weight, or line-height literals that match extracted type-scale values. This is the type-scale equivalent of `color-family-allowlist`.
-
-**What it catches:**
-- `font-size: 14px` when `14` is in the type scale as `--text-body`
-- `font-size: 34px` when `34` is `--text-display-xl`
-
-**Fix:**
-```css
-/* before */
-font-size: 14px;
-
-/* after */
-font-size: var(--text-body);
-```
-
----
-
-## prefer-token-class
-
-**Severity:** warning (typical)
-
-The Tailwind counterpart to `prefer-token`: flags an arbitrary color class (`bg-[#2E7D32]`, `text-[#hex]`) whose value matches an identity token that already has a token class. Instead of only saying "arbitrary value", the finding names the class to use.
-
-```tsx
-/* before */
-<div className="bg-[#2E7D32]">
-
-/* after */
-<div className="bg-primary">
-```
-
-Works with shadcn/ui HSL-channel tokens too — a hex that resolves to a corroborated `--primary` downgrades to this rule naming the token.
-
-A colour several tokens hold names them all, sorted: `use one of your palette tokens ("a", "b", …)`, the first five then `… and N more`. An opaque re-spelling of a palette colour in an arbitrary class (`bg-[#2e7d32ff]`, or an opaque `rgb()`) is this warning, not a `color-family-allowlist` error. After `dna allow radius <px> --as <name>`, an arbitrary `rounded-[<px>]` is this warning too (`use the "<name>" radius token`).
-
----
-
-## prefer-scale-step
-
-**Severity:** warning (typical)
-
-Flags a spacing/size value that is on-grid but should be one of the declared scale steps — the advisory companion to `off-grid-spacing`'s `mode: "scale"`. Where a declared scale exists (`scales.spacingScale` in the identity, or the rule config), values between steps are nudged toward the nearest real step.
-
----
-
-## font-family-allowlist
-
-**Severity:** warning (default) · since 0.2.21
-
-Flags a font usage whose family is not in the identity's `fonts` block. Only the **primary** family of a stack counts — the first name that is not generic. Fallbacks and generic keywords (`sans-serif`, `system-ui`, …) are never flagged.
-
-**Inert without the block.** The rule runs only when `.dna/identity.yaml` has a `fonts:` key. An identity written before 0.2.21 has none, so nothing changes on upgrade; the first `dna start --force` that finds a family writes the block, and the next `dna check` announces the rule once, like any newly running default.
-
-**What it reads:**
-- `font-family`, the `font` shorthand, and `@font-face` in `.css` / `.scss` / `.less` / `.pcss`
-- Custom properties a font usage or the theme references — `font-family: var(--font-sans)` is never a finding; the family is judged where `--font-sans` is declared
-- `fontFamily: '…'` string literals in JS/TS objects, named imports from `next/font/google`, and `font-['Alpha_Sans']` / `font-[family-name:…]` classes
-
-**Not read, and never guessed:** font `<link>` tags and any HTML, `@import url(…)`, SCSS `$variable` / LESS `@variable`, `next/font/local`, and a `fontFamily` value that is not a string literal. A family loaded only one of those ways is not in the block and is not flagged.
-
-**Example finding:**
-```
-warn   font-family-allowlist src/app/layout.tsx:2  import { Gamma_Serif } from "next/font/google" → "Gamma Serif" is not one of your font families; to keep it: dna allow font "Gamma Serif" --why "…"
-```
-
-**Fix:** Use a family the identity records, or keep the new one:
+If a value is a decision, record it. Every finding from the two main rules prints the command:
 
 ```bash
-dna allow font "Gamma Serif" --why "editorial pull quotes"
+dna allow spacing 13 --why "matches the partner widget"
+dna allow color '#e11d48' --as partner-red --why "partner brand" --everywhere
 ```
 
-To turn the rule off: `"font-family-allowlist": { "severity": "off" }`. To gate on it: `"severity": "error"`.
+By default the value becomes legal only in the files that use it now: your staged files, else your changed ones, else every file that uses it. Name the files yourself with `--in <file or folder>`, or use `--everywhere`. Commit `.dna/identity.yaml` with the change: until it is committed, `dna check` still prints the value as a warning.
 
----
+## Ignoring a finding
 
-## typography-role
+For a single exception, put a comment in the file, in whatever comment syntax it uses:
 
-**Severity:** warning
+```css
+.a { font-size: 15px; } /* ds-lint-ignore-line off-system-near-miss — matches the print sheet */
 
-Flags text that uses a display-size token in a body context, or a body-size token in a display context. DNA infers which scale values are "display" vs "body" by their relative magnitude and where they appear in the codebase.
+/* ds-lint-ignore-next-line off-system-near-miss, unusual-value — partner badge spec */
+.b { font-size: 15px; color: #e11d48; }
 
-**What it catches:**
-- A paragraph element using `var(--text-display-xl)`
-- A heading using `var(--text-xs)` with no size override
-
----
-
-## ghost-tokens
-
-**Severity:** warning
-
-Flags `var()` references to tokens that don't exist in the extracted identity. Ghost tokens are commonly left behind after a palette rename, or used as aspirational placeholders before the token is defined.
-
-**Example finding:**
+/* ds-lint-ignore-start unusual-value — partner colours */
+.c { color: #e11d48; }
+.d { color: #0d9488; }
+/* ds-lint-ignore-end unusual-value */
 ```
-ghost-tokens  warning
-  src/components/Chip.module.css:8
-  var(--accent-muted)
-  hint: no such token in .dna/identity.yaml
-```
-
-**Fix:** Either add `--accent-muted` to your `:root` token definitions, or change the reference to an existing token.
-
-> A token used **only** via `hsl(var(--x))` composition (the shadcn convention) counts as referenced — it is never falsely reported as unused.
-
-Since 0.2.23, `var(/*x*/--name)` is read as `var(--name)`, so a comment there no longer hides a reference. A token declared in a [design token file](/docs/dna/concepts/identity#design-token-files-dtcg) is not a CSS custom property: `ghost-tokens` never reports it, and a `var(--color-brand-primary)` in source is not taken as a use of it.
-
----
-
-## cn-merge guard
-
-**Severity:** error  
-**Layer:** cn-merge (not lint — runs as a separate check pass)
-
-Flags `cn()` / `clsx()` / `twMerge()` calls where a class argument contains a raw color or spacing literal that bypasses the token system. This catches drift that escapes the source-file lint pass because it's assembled at call-site.
-
-**What it catches:**
-```tsx
-cn("flex", "bg-[#4F84D6]")       // raw hex in cn call
-cn(base, isActive && "p-[7px]")   // off-grid arbitrary in conditional
-```
-
-**Fix:** Use token-based classes inside `cn()`.
 
 ```tsx
-cn("flex", "bg-[var(--brand)]")
-cn(base, isActive && "p-2")
+{/* ds-lint-ignore-next-line off-system-near-miss — vendor badge */}
+<i className="p-[23px]" />
 ```
+
+- **Name the rule.** Separate several with commas or spaces. With no rule named, every finding on the line is suppressed.
+- **Give a reason**, after `—`, `--` or `:`. Without one the ignore still works today, but the headline turns to `⚠` and counts it. From dna 0.3.0 an ignore with no reason will stop suppressing.
+- **Name the rule on `ds-lint-ignore-end` too.** If the two names differ, or a block is never closed, you get a `ds-lint-ignore-syntax` warning and the block suppresses nothing. An unnamed `end` closes whichever block is open.
+- **Old names still work on their own axis.** An ignore for `arbitrary-values` covers the new findings on spacing, font size and radius, and one for `color-family-allowlist` covers colour. dna asks you to write the new name.
+
+`dna doctor` lists ignores that no longer suppress anything.
 
 ---
 
 ## Configuring rules
 
-Rules are configured in `ds-lint.config.json`. To disable a rule or change its severity:
+Set severities in `ds-lint.config.json`: `"error"`, `"warn"` or `"off"`.
 
 ```json
 {
   "rules": {
-    "arbitrary-values": "off",
-    "ghost-tokens": "warn",
-    "prefer-semantic": "off"
+    "unusual-value": "error",
+    "prefer-token-class": "off",
+    "off-system-near-miss": { "severity": "error", "block": "all" }
   },
-  "excludePaths": [
-    "src/styles/legacy/**"
-  ]
+  "excludePaths": ["src/styles/legacy"]
 }
 ```
 
-Valid severity values: `"error"`, `"warn"`, `"off"`.
+A rule you do not name keeps its default, and an entry changes only the options it states. A misspelled severity stops the run with exit 1 and names the rule.
 
-> Errors cause `dna check` to exit 1 and block the pre-commit hook. Warnings are advisory — they print but do not block.
+Some files are treated differently without any config: test files are not judged, stories only warn, and findings in generated files and unchanged shadcn components never block. The [README on npm](https://www.npmjs.com/package/@calibrate-ds/dna) covers those, and every remaining option.
