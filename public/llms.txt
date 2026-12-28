@@ -48,7 +48,7 @@ npm i -D @calibrate-ds/dna
 npx --no @calibrate-ds/dna init
 ```
 
-Use version 0.2.43 or later: earlier versions could run code from a cloned repository. With npx, use the full package name: `dna` on npm is an unrelated package.
+With npx, use the full package name: `dna` on npm is an unrelated package.
 
 ## Figma plugin
 
@@ -65,7 +65,6 @@ Both npm packages are licensed FSL-1.1-MIT. CalibrateDS is not open source; the 
 - [CI integration](https://calibrateds.deepadalja.com/docs/architecture/ci-integration)
 - [PTB MCP setup](https://calibrateds.deepadalja.com/docs/mcp/setup)
 - [DNA quickstart](https://calibrateds.deepadalja.com/docs/dna/getting-started/quickstart)
-- [Upgrading DNA](https://calibrateds.deepadalja.com/docs/dna/getting-started/upgrading)
 - [DNA MCP setup](https://calibrateds.deepadalja.com/docs/dna/mcp/setup)
 - [Figma plugin docs](https://calibrateds.deepadalja.com/docs/plugin/overview)
 

@@ -3,8 +3,7 @@
     "title": "Getting Started",
     "links": [
       { "title": "Install", "href": "/docs/dna/getting-started/install" },
-      { "title": "Quickstart", "href": "/docs/dna/getting-started/quickstart" },
-      { "title": "Upgrading", "href": "/docs/dna/getting-started/upgrading" }
+      { "title": "Quickstart", "href": "/docs/dna/getting-started/quickstart" }
     ]
   },
   {

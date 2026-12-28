@@ -22,7 +22,6 @@ const DOC_SLUGS = [
   'dna/concepts/identity',
   'dna/getting-started/install',
   'dna/getting-started/quickstart',
-  'dna/getting-started/upgrading',
   'dna/mcp/overview',
   'dna/mcp/setup',
   'dna/mcp/tools',
