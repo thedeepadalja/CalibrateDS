@@ -13,7 +13,7 @@ import styles from './page.module.css';
    ──────────────────────────────────────────── */
 
 const PHASES = [
-  { at: 1400, label: '✗ color-family-allowlist — raw value', cls: 'flagRaw' },
+  { at: 1400, label: '✗ off-system-near-miss: raw value', cls: 'flagRaw' },
   { at: 2400, label: '→ dna resolve: var(--brand)', cls: 'flagResolve' },
   { at: 3400, label: '✓ in identity · from: code', cls: 'flagPass' },
 ] as const;
@@ -56,16 +56,15 @@ function CheckedWord({ children }: { children: string }) {
 /* ── hero terminal: the whole story in one run ── */
 
 const TERM: Array<{ type: string; text: string; d?: number }> = [
-  { type: 'cmd',   text: '$ dna start' },
-  { type: 'note',  text: '● reading source — postcss · tailwind · tsx' },
-  { type: 'ok',    text: '✔ palette 12 · type 8 · spacing 4px · radius 4' },
-  { type: 'ok',    text: '✔ identity.yaml written · provenance: from code', d: 700 },
-  { type: 'cmd',   text: '$ dna check' },
-  { type: 'err',   text: '✗ Button.module.css:14 — rgba(182,141,66,0.1)' },
-  { type: 'note',  text: '  → use var(--brand-dim)' },
-  { type: 'muted', text: '  1 error · 0 warnings', d: 700 },
+  { type: 'cmd',   text: '$ dna init' },
+  { type: 'ok',    text: '✓ identity · hook · agent block · MCP' },
+  { type: 'note',  text: '  8 values in use: 8 declared, 0 suspect', d: 700 },
+  { type: 'cmd',   text: '$ git commit' },
+  { type: 'err',   text: '✗ RecentRows.tsx:8  text-[15px]' },
+  { type: 'note',  text: '  → did you mean 14px?' },
+  { type: 'muted', text: '  1 error · commit blocked', d: 700 },
   { type: 'cmd',   text: '$ dna resolve #B68D42' },
-  { type: 'ok',    text: '● --brand · axis: color', d: 700 },
+  { type: 'ok',    text: '✓ color · brand', d: 700 },
   { type: 'cmd',   text: '$ dna check' },
   { type: 'ok',    text: '✓ clean · 0 errors · 0 warnings' },
 ];
@@ -84,7 +83,7 @@ function HeroTerminal() {
     <div className={styles.term}>
       <div className={styles.termHead}>
         <span className={styles.termDot} /><span className={styles.termDot} /><span className={styles.termDot} />
-        <span className={styles.termTitle}>bash — dna</span>
+        <span className={styles.termTitle}>bash · dna</span>
       </div>
       <pre className={styles.termBody}>
         {TERM.slice(0, n).map((line, i) => (
@@ -102,27 +101,27 @@ function HeroTerminal() {
 
 const FINDINGS = [
   {
-    rule: 'color-family-allowlist',
+    rule: 'off-system-near-miss',
+    snippet: 'text-[15px]',
+    hint: '→ did you mean 14px? 1px from a declared size',
+    note: 'A size nobody designed, next to a scale somebody did. This one blocks the commit.',
+  },
+  {
+    rule: 'off-system-near-miss',
     snippet: 'background: #b68e41;',
-    hint: '→ one digit off var(--brand)',
+    hint: '→ did you mean #b68d42? ΔE 0.6 from --brand',
     note: 'Invisible in code review. Visible in production.',
   },
   {
-    rule: 'off-grid-spacing',
+    rule: 'unusual-value',
     snippet: 'gap: 7px;',
-    hint: '→ nearest on-grid: 8px',
-    note: 'The 4px grid dies one arbitrary pixel at a time.',
-  },
-  {
-    rule: 'ghost-tokens',
-    snippet: 'color: var(--accent-muted);',
-    hint: '→ no such token in identity.yaml',
-    note: 'Renamed six months ago. Still referenced in 9 files.',
+    hint: '→ neither declared nor a convention',
+    note: 'The grid dies one arbitrary pixel at a time.',
   },
   {
     rule: 'similar · rebuild',
-    snippet: '<div className="card-wrap">…',
-    hint: '→ 0.92 match with <Card />',
+    snippet: '<section className="card pad">…',
+    hint: '→ 100% match to <Card>: use it',
     note: 'An AI rebuilt it because it never checked the inventory.',
   },
 ];
@@ -131,22 +130,22 @@ const STEPS = [
   {
     n: '01',
     title: 'Extract',
-    lead: 'dna start reads what your codebase already believes.',
-    desc: 'Palette with tiers inferred from the token resolution graph, type scale, spacing grid, radius idioms — written to .dna/identity.yaml with per-value provenance: { value, from, at }. Nothing invented: observed values are surfaced for review, never silently dropped, never imposed.',
-    code: '$ dna start\n✔ identity.yaml — 12 tokens\n  brand:\n    value: "#B68D42"\n    from: code\n    at: 2026-08-12',
+    lead: 'dna init reads what your codebase already believes.',
+    desc: 'Palette with tiers inferred from the token resolution graph, type scale, spacing grid, radius idioms, written to .dna/identity.yaml with per-value provenance: { value, from, at }. Nothing invented: observed values are surfaced for review, never silently dropped, never imposed.',
+    code: '$ dna init\n✓ identity created\n  palette: 4 declared\n  type scale: 3 steps\n✓ pre-commit hook installed\n✓ created .mcp.json',
   },
   {
     n: '02',
     title: 'Gate',
     lead: 'dna check holds every change to that identity.',
-    desc: 'Diff-default — it checks what you changed, not what you inherited. Four layers: source lint, cn-merge guard, rendered conformance in headless Chrome, structural manifests. Tri-state and honest: pass, nothing-to-check, or fail — a no-op never renders as a green tick.',
+    desc: 'It checks what you changed, not what you inherited. A value is legal when your system declares it, or when your code already uses it by convention. Only a confident near miss blocks a commit; the rest are warnings. Rendered checks in headless Chrome and structural manifests are there when you want them.',
     code: '$ dna check          # changed lines\n$ dna check --audit  # whole tree\n$ dna hook install   # pre-commit gate',
   },
   {
     n: '03',
     title: 'Cooperate',
     lead: 'Your AI IDE calls dna on its own initiative.',
-    desc: 'dna mcp exposes five detector-only tools, and dna start writes the convention into your CLAUDE.md / AGENTS.md: check the inventory before building, resolve values before writing literals, check after every design-relevant edit. The pre-commit hook stays the backstop.',
+    desc: 'dna mcp exposes six detector-only tools, and dna start proposes the convention for your CLAUDE.md / AGENTS.md, written on your yes: check the inventory before building, resolve values before writing literals, check after every design-relevant edit. The pre-commit hook stays the backstop.',
     code: '$ claude mcp add dna -- dna mcp\n\nyou: "add a hover state"\nAI:  [dna_resolve #B68D42 → --brand]\nAI:  "using var(--brand)"',
   },
 ];
@@ -158,7 +157,7 @@ const FEATURES = [
   },
   {
     title: 'dna allow',
-    desc: 'Deliberate exceptions, adopted with provenance and a required --why into decisions.jsonl. An exception with a reason is a decision. One without is drift.',
+    desc: 'Deliberate exceptions, each with a required --why, recorded in decisions.jsonl and legal only in the files that use them today. An exception with a reason is a decision. One without is drift.',
   },
   {
     title: 'dna similar',
@@ -166,27 +165,28 @@ const FEATURES = [
   },
   {
     title: 'Tri-state honesty',
-    desc: 'Every check answers pass, nothing-to-check, or fail. Nothing-to-check never renders as a green tick — silence is never sold as success.',
+    desc: 'Every check answers pass, nothing-to-check, or fail. A run that should have checked something and could not exits 2, so silence is never sold as success.',
   },
   {
     title: 'Isolation by design',
-    desc: 'Owns .dna/ and writes nowhere else. No network calls, no credentials, no telemetry. Every MCP tool is detector-only: it reports, your tools edit.',
+    desc: 'Everything runs on your machine: no model calls, no network calls, no credentials, no telemetry. A check never edits your source, and every file dna sets up stays inside your project. Every MCP tool is detector-only: it reports, your tools edit.',
   },
   {
     title: 'Speaks shadcn / Tailwind',
-    desc: 'HSL-channel tokens (--primary: 142 71% 29%) are recognized when real usage corroborates them — full extraction and resolve for the dominant modern token architecture.',
+    desc: 'HSL-channel tokens (--primary: 142 71% 29%) are recognized when real usage corroborates them: full extraction and resolve for the dominant modern token architecture.',
   },
 ];
 
 const MCP_TOOLS = [
-  { name: 'dna_check', desc: 'Conformance findings as structured data — rule, severity, file, line, hint.' },
+  { name: 'dna_check', desc: 'Conformance findings as structured data: rule, severity, file, line, hint.' },
   { name: 'dna_resolve', desc: 'Raw value → identity token, before the literal gets written.' },
-  { name: 'dna_inventory', desc: 'The component vocabulary — name, props, use-when, path.' },
+  { name: 'dna_inventory', desc: 'The component vocabulary: name, props, use-when, path.' },
   { name: 'dna_similar', desc: 'Rebuild and clone findings, tagged by kind, with scores.' },
-  { name: 'dna_start_preview', desc: 'What dna start would extract — without writing anything.' },
+  { name: 'dna_doctor', desc: 'Integration status as structured data: identity, hook, agent block, MCP, rules.' },
+  { name: 'dna_start_preview', desc: 'What dna start would extract, without writing anything.' },
 ];
 
-const INSTALL_CMD = 'npm install -g @calibrate-ds/dna';
+const INSTALL_CMD = 'npm i -D @calibrate-ds/dna';
 
 export default function DNAPage() {
   const [copied, setCopied] = useState(false);
@@ -218,7 +218,7 @@ export default function DNAPage() {
           >
             <motion.div className={styles.versionChip} variants={rise}>
               <span className={styles.versionDot} />
-              @calibrate-ds/dna · v0.2.20
+              @calibrate-ds/dna · v0.2.45
             </motion.div>
 
             <motion.h1 className={styles.headline} variants={rise}>
@@ -229,7 +229,7 @@ export default function DNAPage() {
 
             <motion.p className={styles.sub} variants={rise}>
               dna extracts the palette, type scale, and spacing grid your codebase
-              already believes — records where every value came from — and gates
+              already believes, records where every value came from, and gates
               every change against it. Nothing imposed. Nothing invented.
             </motion.p>
 
@@ -270,7 +270,7 @@ export default function DNAPage() {
             <span className={styles.eyebrow}>01 · The problem</span>
             <h2 className={styles.sectionTitle}>Drift doesn&apos;t need a handoff.</h2>
             <p className={styles.sectionSub}>
-              It happens inside the codebase — one raw literal, one off-grid pixel,
+              It happens inside the codebase: one raw literal, one off-grid pixel,
               one rebuilt component at a time. Faster now that AI writes most of the UI.
             </p>
           </motion.div>
@@ -372,10 +372,10 @@ export default function DNAPage() {
             viewport={{ once: true, margin: '-80px' }}
             transition={{ duration: 0.5 }}
           >
-            <span className={styles.eyebrow}>MCP — five detector-only tools</span>
+            <span className={styles.eyebrow}>MCP · six detector-only tools</span>
             <h2 className={styles.sectionTitle}>Your AI IDE, conformance-aware.</h2>
             <p className={styles.sectionSub}>
-              One command wires them in. None of them ever write source — they report,
+              One command wires them in. None of them ever write source: they report,
               and the agent edits with its own tools.
             </p>
           </motion.div>

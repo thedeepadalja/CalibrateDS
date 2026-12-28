@@ -1,66 +1,167 @@
 ---
 title: "CLI Overview"
-description: "All dna commands at a glance."
+description: "All dna commands, global flags, exit codes and config keys at a glance."
 ---
 
 # CLI Overview
 
-The `dna` CLI provides thirteen commands. Three are the main workflow (`start`, `check`, `hook install`); the rest are supporting instruments.
+Most projects need three commands: `dna init` once, the pre-commit hook it installs on every commit, and `dna check` in CI. The rest are supporting instruments.
 
 ## Command reference
 
 | Command | What it does |
 |---|---|
-| [`dna start`](/docs/dna/cli/commands#dna-start) | Extract design identity from the codebase → `.dna/identity.yaml` |
-| [`dna check`](/docs/dna/cli/commands#dna-check) | Run conformance: lint · cn-merge guard · rendered · manifests |
-| [`dna resolve`](/docs/dna/cli/commands#dna-resolve) | Reverse-lookup a raw value → identity token, before you write the literal |
-| [`dna allow`](/docs/dna/cli/commands#dna-allow) | Adopt a deliberate exception into the identity, with provenance and a required reason |
+| [`dna init`](/docs/dna/cli/commands#dna-init) | Set dna up in a project: identity, pre-commit hook, agent block, MCP entry |
+| [`dna start`](/docs/dna/cli/commands#dna-start) | Extract the design identity from the codebase into `.dna/identity.yaml` |
+| [`dna check`](/docs/dna/cli/commands#dna-check) | Run conformance: lint, cn-merge guard, rendered, manifests |
+| [`dna resolve`](/docs/dna/cli/commands#dna-resolve) | Look up a raw value's token before you write the literal |
+| [`dna allow`](/docs/dna/cli/commands#dna-allow) | Adopt a deliberate exception, with a required reason, for the files that use it |
 | [`dna inventory`](/docs/dna/cli/commands#dna-inventory) | List the component library parsed from code |
-| [`dna similar`](/docs/dna/cli/commands#dna-similar) | Detect rebuilds of existing components and clones of net-new shapes (advisory) |
-| [`dna shapes`](/docs/dna/cli/commands#dna-shapes) | Derive a component vocabulary from committed Figma frame dumps |
-| [`dna gen-manifest`](/docs/dna/cli/commands#dna-gen-manifest) | Generate structural screen manifests from design frames |
-| [`dna figma diff`](/docs/dna/cli/commands#dna-figma-diff) | Advisory structural change detector: committed frame dump vs a fresh one |
-| [`dna hook install`](/docs/dna/cli/commands#dna-hook-install) | Install a pre-commit hook that runs `dna check` |
-| [`dna agent-block`](/docs/dna/cli/commands#dna-agent-block) | Insert or refresh the agent-instruction block in `CLAUDE.md` / `AGENTS.md`, without re-extracting |
-| [`dna doctor`](/docs/dna/cli/commands#dna-doctor) | One-screen integration status: identity, hook, agent block, MCP, rules, theme config |
-| `dna mcp` | Start the MCP server (see [MCP Overview](/docs/dna/mcp/overview)) |
+| [`dna similar`](/docs/dna/cli/commands#dna-similar) | Find rebuilds of existing components and repeated shapes |
+| [`dna doctor`](/docs/dna/cli/commands#dna-doctor) | One-screen status: is dna wired in, and what needs a decision |
+| [`dna hook install`](/docs/dna/cli/commands#dna-hook-install) | Install the git hooks that run `dna check` |
+| [`dna agent-block`](/docs/dna/cli/commands#dna-agent-block) | Insert or refresh the agent instructions in `CLAUDE.md` / `AGENTS.md` |
+| [`dna mcp`](/docs/dna/cli/commands#dna-mcp) | Start the MCP server (see [MCP Overview](/docs/dna/mcp/overview)) |
+| [`dna gen-manifest`](/docs/dna/cli/commands#dna-gen-manifest) | Generate structural screen manifests from Figma frame dumps |
+| [`dna figma diff`](/docs/dna/cli/commands#dna-figma-diff) | Compare a fresh frame dump with the committed one |
+| [`dna shapes`](/docs/dna/cli/commands#dna-shapes) | Derive a component vocabulary from a frame dump |
+| [`dna ledger copy`](/docs/dna/cli/commands#dna-ledger-copy) | Copy decisions from an old ledger location into `.dna/decisions.jsonl` |
 
 ## Global flags
 
 | Flag | Effect |
 |---|---|
-| `--cwd=<path>` | Project root to operate on (defaults to `process.cwd()`) |
-| `--config=<path>` | Path to `ds-lint.config.json` |
-| `--json` | Machine-readable JSON output (supported by `inventory`, `similar`, `shapes`, `doctor`) |
-| `--version`, `-v` | Print the installed version and exit `0` — nothing is written. `--version` after a command prints it too, and the command does not run |
-| `--help`, `-h` | Print the command's usage and exit `0` — nothing runs and nothing is written. Works on every command (`dna start --help`); `dna --help` and `dna help [command]` print the overview |
+| `--cwd=<dir>` | Run the command as if it were started in `<dir>`. Works on every command. A relative `--config` or `--fresh` is read from `<dir>` |
+| `--config=<path>` | Use another ds-lint config. A path that does not exist exits `1`. `gen-manifest`, `figma diff`, `shapes`, `agent-block` and `mcp` ignore it |
+| `--no-exec-config` | Run none of the project's own code: Tailwind config, `cn()` helper, dev server, project TypeScript. Rules that need that code are named as not run |
+| `--engine=learned\|old` | Which engine judges values, for `check`, `start`, `doctor`, `resolve` and `mcp`. Overrides the `engine` config key |
+| `--ledger-dir=<dir>` | Keep `log.jsonl`, `decisions.jsonl` and `state.json` in another directory. Must be an absolute path. `DNA_LEDGER_DIR` does the same |
+| `--json` | Machine-readable output on stdout, for `check`, `init`, `inventory`, `shapes` and `doctor` |
+| `--yes`, `-y` | Make the proposed changes without asking, for `init`, `start`, `allow family` and `check --fix` |
+| `--allow-empty` | Exit `0` instead of `2` when nothing was checked, for `check`, `similar`, `inventory`, `shapes` and `figma diff` |
+| `--version`, `-v` | Print the version and exit `0`. `--version` also works after a command, which then does not run |
+| `--help`, `-h` | Print usage and exit `0`. Nothing runs. Works on every command |
+
+A flag with a value can be written `--flag=value` or `--flag value`. Leaving the value out exits `1`. An unknown flag is named and ignored, so check the output for typos.
+
+> **For a repository you do not trust**, use `--no-exec-config` with a dna installed outside that repository: `cd ~ && dna check --cwd=<repo> --no-exec-config`. Do not start `npx` inside it, because npx reads the repository's `.npmrc`.
 
 ## Exit codes
 
-The exit convention depends on whether a command **gates** or **advises**:
-
-| Command class | Exit behavior |
+| Exit | Meaning for `dna check` |
 |---|---|
-| **Gating** — `dna check` | `0` = clean or nothing-to-check · `1` = violations found |
-| **Advisory** — `dna similar`, `dna figma diff` | Always `0` when the command ran — findings report but never gate. Non-zero means a hard error only (e.g. a malformed frame dump), i.e. "couldn't compute a trustworthy answer", never "something was found." |
+| `0` | Checked, with no error-level finding. Also a diff in which nothing dna reads changed, and a project with no identity yet |
+| `1` | An error-level finding, or a real failure: an unreadable config, a bad flag, an unknown `--base` ref, `--fix` changes not yet written |
+| `2` | dna was expected to check something and checked nothing |
 
-Warnings never cause a non-zero exit — they are advisory.
+You get `2` when `--audit` examines no files or no declarations, or when every step named in `--only` had nothing to check:
+
+```
+$ dna check --only=render
+check:rendered — nothing to check (no check-rendered config)
+  ✗ dna check — nothing was checked: render was asked for with --only and checked nothing (no-config) — exit 2 (pass --allow-empty to exit 0 when nothing is checked)
+```
+
+`1` outranks `2`, and `2` outranks `0`. Warnings never change the exit code. The pre-commit hook never blocks a commit because nothing was checked.
+
+The other commands:
+
+| Command | Exit behaviour |
+|---|---|
+| `similar` | `0` with findings, unless `similar.block` is `true`. `2` with no `inventory.dirs` or no TypeScript |
+| `inventory` | `2` with no `inventory.dirs` or no TypeScript |
+| `figma diff` | `0` with a real change. `1` for a missing `--fresh` or a malformed dump. `2` when nothing was compared |
+| `shapes` | `2` when no dump is configured or found |
+| `doctor` | `0` whatever it finds |
 
 ## Configuration
 
-DNA reads `ds-lint.config.json` at the project root. A minimal config:
+dna reads `ds-lint.config.json` at the project root. `dna init` and `dna start` propose one that fits your folders. Without the file, the built-in defaults apply. It is plain JSON: comments and trailing commas are an error.
 
 ```json
 {
   "includePaths": ["src"],
-  "inventory": {
-    "dirs": ["src/components"]
-  },
-  "similar": {
-    "threshold": 0.8,
-    "enabled": true
+  "excludePaths": ["src/legacy"],
+  "tokenSources": ["src/tokens.css", "tailwind.config.*"],
+  "inventory": { "dirs": ["src/components"] },
+  "rules": {
+    "unusual-value": "error"
   }
 }
 ```
 
-`dna start` writes this file automatically if none exists.
+`rules` merges with the defaults rule by rule. Every other key replaces its default.
+
+### What dna reads
+
+| Key | Default | What it does |
+|---|---|---|
+| `includePaths` | `["src"]` | Folders or files that `start`, `check`, `similar` and `doctor` read. Literal paths, not patterns |
+| `excludePaths` | `[]` | Paths left out of `includePaths`, for the identity as well as the check |
+| `tokenSources` | `["src/**/*.css", "tailwind.config.*"]` | Paths or globs that declare your tokens: stylesheets, the Tailwind config, and [design token files](/docs/dna/concepts/identity) (`.json`, `.tokens`). Read even under an excluded path |
+| `tokenAxes` | none | Places design tokens whose name does not say what they are: `[{ "path": "space.*", "axis": "spacing" }]`. Axes: `spacing`, `radius`, `type`, `palette` |
+| `tokenScopes` | none | Which declaration counts when a custom property has several values: `{ "prefer": [":root", ".app"] }`. Applied on the next `dna start --force` |
+| `inventory.dirs` | none | Folders that hold your components. Needed by `inventory` and `similar` |
+| `classHelpers` | none | Your own class functions, read like `cn` and `clsx`: `["classes", { "name": "myCn", "merges": true }]` |
+| `variantModules` | none | Modules that re-export `cva` or `tv`: `{ "@/lib/cva": "cva" }` |
+| `cn.module` | none | Path to your `cn()` helper. Turns on the cn-merge guard |
+
+`node_modules` is never read. JS/TS files need TypeScript 5: `npm i -D typescript@5`.
+
+### How values are judged
+
+| Key | Default | What it does |
+|---|---|---|
+| `engine` | `"learned"` | `"learned"` judges each value against what your project declares and commonly uses. `"old"` runs the earlier fixed rule set instead |
+| `learn` | see below | Thresholds for the learned engine, and which axes are closed |
+| `nearMatch` | `{ "colorDeltaE": 2, "lengthPx": 2 }` | How close a value must be to a token to count as a near miss |
+| `rules` | built in | Severity and options per rule: `"error"`, `"warn"`, `"off"`, or an object. See the [Rules Reference](/docs/dna/rules/reference) |
+| `scale` | `4` | Fallback spacing grid in px |
+| `vendored` | `components.json` ui folder | Unchanged shadcn copies are not judged. `{ "dirs": [], "exclude": [] }`, or `false` to judge them |
+| `testFiles` | not judged | Test files are skipped and stories only warn. `false` judges them as normal files |
+| `renderTargets` | detected | Extra globs for files that render video or images rather than web UI |
+| `bundledFiles` | not read | Minified and bundled files are skipped. `false` reads them |
+
+The `learn` defaults:
+
+```json
+{
+  "learn": {
+    "conventionMinUses": 3,
+    "conventionMinFiles": 2,
+    "smallRepoFiles": 10,
+    "smallRepoUses": 50,
+    "grid": null
+  }
+}
+```
+
+An undeclared value used at least 3 times in at least 2 files is a **convention**, and legal, unless it sits near a declared one. Below 10 style files or 50 uses there is no convention tier, so only declared values, and spacing on the grid, are legal. `grid` pins the spacing grid in px. `null` infers it.
+
+**Closed systems.** By default Tailwind's own palette, sizes and spacing steps are legal in a Tailwind project. If only your tokens should be legal, close the axes:
+
+```json
+{ "learn": { "closed": true } }
+```
+
+`true` closes `color`, `fontSize`, `spacing`, `radius` and `fontFamily` at `error`. Use a list to close some (`["color", "fontSize"]`), or an object to set each level (`{ "color": "error", "spacing": "warn" }`). Turning on an old-engine rule such as `color-family-allowlist` also closes its axis, and `dna check` says so.
+
+### Duplicates and doctor
+
+| Key | Default | What it does |
+|---|---|---|
+| `similar.enabled` | `true` | `false` turns the check off |
+| `similar.block` | `false` | `true` makes a new rebuild an error, in `dna similar` and in the hook |
+| `similar.threshold` | `0.8` | Minimum match score |
+| `similar.minEvidence` | `8` | Shapes with fewer features than this are skipped by the main match |
+| `similar.minCoverage` | `0` | Minimum share of the component a match must cover. Useful from `0.5` to `1` |
+| `similar.exclude` | `[]` | Component names never matched |
+| `identityHealth` | built in | Thresholds for doctor's health notes, and `acknowledge: [{ "id", "reason" }]` |
+| `unscannedStyles` | none | `acknowledge: [{ "path", "reason" }]` for files that are deliberately off the system |
+| `provenanceSeed` | none | A JSONL file that records who decided existing values |
+
+### Keys that no longer do anything
+
+`ledgerDir`, `decisionsFile`, `logFile`, `stateFile` and `ledger.allowOutside` are ignored and named on stderr. The ledger always lives in `.dna/` unless you pass `--ledger-dir`. If you used one of the first two, run [`dna ledger copy`](/docs/dna/cli/commands#dna-ledger-copy).
+
+`gen-manifest`, `figma diff` and `shapes` read `manifest.config.json`, and the rendered check reads `check-rendered.config.json`. The [README on npm](https://www.npmjs.com/package/@calibrate-ds/dna) documents every option in full.

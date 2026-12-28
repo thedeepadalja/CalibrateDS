@@ -3,7 +3,8 @@
     "title": "Getting Started",
     "links": [
       { "title": "Install", "href": "/docs/dna/getting-started/install" },
-      { "title": "Quickstart", "href": "/docs/dna/getting-started/quickstart" }
+      { "title": "Quickstart", "href": "/docs/dna/getting-started/quickstart" },
+      { "title": "Upgrading", "href": "/docs/dna/getting-started/upgrading" }
     ]
   },
   {
@@ -21,7 +22,7 @@
     ]
   },
   {
-    "title": "MCP — AI IDE Integration",
+    "title": "MCP · AI IDE Integration",
     "links": [
       { "title": "Overview", "href": "/docs/dna/mcp/overview" },
       { "title": "Setup", "href": "/docs/dna/mcp/setup" },

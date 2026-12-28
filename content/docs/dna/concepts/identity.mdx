@@ -1,110 +1,158 @@
 ---
 title: "Design Identity"
-description: "What .dna/identity.yaml is, what it records, and why provenance is the core idea."
+description: "What .dna/identity.yaml and .dna/usage.json record, where each value came from, and how to change them."
 ---
 
 # Design Identity
 
-The `.dna/identity.yaml` file is the foundation of everything DNA does. It records what your codebase believes about design — palette, type scale, spacing grid — with **per-rule provenance**: who held authority and when.
+`.dna/identity.yaml` is dna's record of your design system: the palette, type sizes, spacing, radii and fonts your code declares or uses, and the exceptions your team approved. Every value says where it came from. `dna init` or `dna start` writes it, and you commit it.
 
 ## What gets recorded
 
+This is from a small CSS Modules project (trimmed):
+
 ```yaml
 palette:
-  brand:
-    value: "hsl(38 47% 48%)"
-    from: code
-    at: 2026-08-10
-  foreground:
-    value: "#18181C"
-    from: figma
-    at: 2026-07-31
-    reason: "reconciled to the committed frames"
-
+  color-blue-600: { value: "#2563eb", tier: primitive, from: code, at: 2026-12-28 }   # declared
+  color-brand: { value: "var(--color-blue-600)", tier: semantic, resolves: "#2563eb", from: code, at: 2026-12-28 }   # declared
+  promo-orange: { value: "#ff5a1f", from: "dna allow", at: 2026-12-28, reason: "approved sale banner", in: "src/components/Promo.module.css" }
 scales:
   type:
-    body:       { value: 14, from: code, at: 2026-08-10 }
-    display-xl: { value: 34, from: figma, at: 2026-07-31 }
-  spacing: { value: 4, from: code, at: 2026-08-10 }
-  spacingScale: [4, 8, 12, 16, 24, 32, 48, 64]
-  radius:  { value: 4, from: code, at: 2026-08-10 }
-
-families:
-  allowed: []
-
-forbidden:
-  - pattern: raw-hex
-  - pattern: off-grid-spacing
+    font-size-body: { value: "14", from: code, at: 2026-12-28 }
+  spacing: { value: "4", from: code, at: 2026-12-28 }
+  spacingObserved:
+    spacing-12: { value: "12", from: code, at: 2026-12-28 }   # seen 12×
+  radius:
+    radius-8: { value: "8", from: code, at: 2026-12-28 }   # seen once
+fonts:
+  inter: { value: "Inter", from: code, at: 2026-12-28 }   # seen 11× in usage
 ```
 
-## Provenance is per-rule, not per-file
+- **Declared or seen.** `# declared` means your tokens or theme define the value. `# seen 12×` means dna only found it in use. Being seen does not make a value legal: the [conformance tiers](/docs/dna/concepts/conformance#declared-convention-suspect) decide that.
+- **REVIEW notes.** `REVIEW: keep or drop` marks a value dna wants a person to decide on. `dna doctor` lists them with the command that keeps each one.
+- **Tiers.** When a token is an alias of another, dna marks the two `semantic` and `primitive`. It reads this from the aliases, not from names. A project with no aliases gets no tier fields.
 
-Every value carries `{ from, at }`. `from` is the side that held authority — `figma`, `code`, or `hand` — and `at` is when.
+dna never invents a value. One it finds but cannot read is named in the output of `dna start`.
 
-**Why this matters:** authority flips. In a real project, sometimes Figma is ahead of the code; sometimes the code is the more current representation and the design frames trail. Without recording which side held authority and when, "which side is stale?" becomes an argument. With provenance, it's a lookup.
+## Usage counts
 
-When a value's `from` or `value` changes, DNA appends a record to `.dna/decisions.jsonl`:
+`.dna/usage.json` records how often each value is used and in which files. It is what lets dna tell a convention from a one-off, so commit it. `dna start` writes it, and this refreshes it:
+
+```bash
+dna check --audit --record
+```
+
+Run that on a committed tree. If a file it counted has uncommitted changes, dna leaves `usage.json` alone and names the file. A plain `dna check` never writes a tracked file.
+
+## Provenance
+
+Every entry carries `from` (who decided the value) and `at` (when), and can carry a `reason`:
+
+| `from` | Meaning |
+|---|---|
+| `code` | dna read it from your source |
+| `"dna allow"` | Someone approved it with `dna allow` |
+| Anything else, such as `figma` | You wrote it by hand |
+
+`from` decides what happens on a refresh. A `code` value is read again from source. Any other value is kept as you recorded it. If the code then declares something else, every check says so:
+
+```
+⚠ 1 pinned identity entry differs from the code — … palette.color-ink (from: figma) holds "#111111"; the code declares "#18181c" in :root (src/tokens.css:4)
+```
+
+That makes "which side is out of date, the design or the code?" a lookup. To bring in decisions you already keep elsewhere, point `provenanceSeed` at a JSONL file: see the [README](https://www.npmjs.com/package/@calibrate-ds/dna).
+
+## Refreshing it
+
+A plain `dna start` leaves an existing identity alone. After you change a token, `dna check` tells you:
+
+```
+⚠ identity is out of date: 1 declared value changed (palette.color-ink #18181c → #101014) — run `npx --no @calibrate-ds/dna start --force` to refresh
+```
+
+`dna start --force` reads the code again, keeps your allowed and hand-written entries, and prints a diff. Read the diff, then commit the file with your token change.
+
+## Approved exceptions: `dna allow`
+
+```bash
+dna allow color '#ff5a1f' --as promo-orange --why "approved sale banner"
+```
+
+An allow covers **only the files that use the value now**: the staged ones, otherwise the changed ones, otherwise every file that uses it. They are recorded as `in` on the entry. Anywhere else the value is still a finding, and the finding says where it is allowed.
+
+| Flag | The value is legal in |
+|---|---|
+| none | The files that use it now |
+| `--in src/promo/` | That file or folder, which may not exist yet |
+| `--everywhere` | Every file, written as `in: "*"` |
+
+Allowing a value again for more files widens the entry. An entry with no `in` (one you wrote by hand, or an allow from an older dna) is legal in every file, and `dna doctor` lists the allows that have none.
+
+Each allow also adds a line with its reason to `.dna/decisions.jsonl`:
 
 ```json
-{"type":"authority-flip","rule":"palette.foreground","scope":"figma→code","reason":"frames trail the reconciled tokens","at":"2026-08-10"}
+{"ts":"2026-12-28T21:02:08.840Z","type":"allow","rule":"palette.promo-orange","scope":"#ff5a1f","reason":"approved sale banner","in":"src/components/Promo.module.css"}
 ```
 
-## Tiers: primitive and semantic
+See [Commands](/docs/dna/cli/commands#dna-allow) for the other axes. A `ds-lint-ignore` comment is different: it silences one line and adds nothing to the identity.
 
-If your project uses a two-tier token structure (primitive tokens aliased by semantic tokens), DNA infers the tiers from the CSS alias graph — it does not require any naming convention or config.
+## Where tokens are read from
+
+`tokenSources` in `ds-lint.config.json` lists the files that declare your tokens. `dna init` fills it in with what it finds:
+
+```json
+{ "tokenSources": ["src/styles/tokens.css", "tokens/*.json", "tailwind.config.*"] }
+```
+
+- **CSS, SCSS and Less**: custom properties. `$` and `@` variables count as declared too.
+- **Tailwind**: the theme in `tailwind.config.*`, or `@theme` in a Tailwind 4 stylesheet.
+- **shadcn/ui channels**: `--primary: 142 71% 29%` is read as a colour when your code uses it as `hsl(var(--primary))`.
+- **Design token files**: `.json` and `.tokens`, below.
+
+A token source must be inside the repository.
+
+### Design token files
+
+dna reads the W3C design token format (DTCG, 2025.10), which Figma variables, Tokens Studio, Style Dictionary 4 and Penpot export. The token `color.brand.primary` becomes `color-brand-primary`, and `{aliases}` are followed, across files too:
 
 ```yaml
 palette:
-  --color-blue-500:
-    value: "#3B82F6"
-    tier: primitive
-    from: code
-    at: 2026-08-10
-  --color-brand:
-    value: "#3B82F6"
-    tier: semantic
-    resolves: "--color-blue-500"
-    from: code
-    at: 2026-08-10
+  color-base-orange: { value: "#ff8800", tier: primitive, from: code, at: 2026-12-28 }   # declared as DTCG token color.base.orange in tokens/core.tokens.json
+  color-brand-primary: { value: "{color.base.orange}", tier: semantic, resolves: "#ff8800", from: code, at: 2026-12-28 }   # declared as DTCG token color.brand.primary in tokens/core.tokens.json
 ```
 
-Flat projects (no alias graph) see no tier fields anywhere — neither in the identity nor in any rule output. The tool adapts to the project; it never imposes structure.
+It reads `color`, `dimension` (px or rem), `number`, `fontFamily`, and the size and family of `typography`. `dna start` names every token it did not record, and why.
 
-## shadcn / Tailwind HSL-channel tokens
+**Sizes need an axis.** The format has no separate type for spacing or radius. dna places a size whose name starts with `spacing-`, `radius-`, `border-radius-` or `font-size-`. For any other name it does not guess. It prints the config to add:
 
-The shadcn/ui convention stores bare HSL channels in a custom property and composes them at use sites:
-
-```css
-:root { --primary: 142 71% 29%; }
-.btn  { background: hsl(var(--primary)); }
+```
+⚠ unmapped-dimension: 2 tokens — to place them, add to ds-lint.config.json "tokenAxes": [{ "path": "space.*", "axis": "spacing" }]:
 ```
 
-DNA recognizes these as colors and extracts them into the palette with their resolved hex — **but only when real usage corroborates them**: the value must have the HSL-channel shape (percent signs on saturation and lightness) *and* be genuinely composed via `hsl(var(--x))` / `hsla(var(--x))` somewhere in live source. A bare number triple, or a composition that exists only in a comment, never qualifies. Zero-fabrication is structural, not a tuning knob.
+The axes are `spacing`, `radius`, `type` and `palette`. In a path, `*` matches within one segment and `**` across several.
 
-With recognition in place, the full round-trip works on a shadcn codebase: the token extracts, `dna resolve` names it for a hex input, and `bg-[#hex]` downgrades to a `prefer-token-class` finding naming the token.
+**The same name twice.** If CSS and a token file declare one colour or type size with different values, dna keeps the CSS value, and `dna check` shows a `⚠` until they agree.
 
-## Adopting exceptions: dna allow
+**Light and dark files.** When two files declare exactly the same tokens with some different values, dna treats them as two modes. It records the file listed first in `tokenSources`, so list your base mode first.
 
-Values enter the identity two ways: extraction (`dna start`) and **deliberate adoption**:
+Not read: files in the older format that uses `value` without the `$`, and DTCG resolver files. dna never writes to a token file.
 
-```bash
-dna allow radius 10px --as chip --why "marketing cards"
+## Contrast pairs
+
+`pairs:` is a block you write by hand. It lists the text and background colours that must stay readable, and `dna doctor` measures each one against WCAG 2 AA:
+
+```yaml
+pairs:
+  - { fg: color-ink, bg: color-paper, use: text }
+  - { fg: color-muted, bg: color-paper, use: text, min: 3.5, reason: "captions, 18px and up" }
 ```
 
-`dna allow` writes the value into `identity.yaml`'s enforced section with provenance, and appends the decision — including your `--why` — to the same `.dna/decisions.jsonl` ledger that records authority flips. The next `dna check` accepts it immediately. See [Commands → dna allow](/docs/dna/cli/commands#dna-allow) for survival semantics across `dna start --force`.
+`fg` and `bg` are palette names. `use` is `text` (4.5:1), `large-text` (3:1) or `ui` (3:1). A lower `min` needs a `reason`. A pair below its ratio is a warning in `dna doctor` and never fails `dna check`.
 
-## How the loader works
-
-`dna check` and all MCP tools prefer `.dna/identity.yaml` when present, then fall back to `ds-lint.config.json`, then return null (no identity → the seed message, exit 0, zero writes).
-
-The identity is the single source of truth for:
-- Which color tokens are allowed (palette names become the allowlist)
-- What the type scale is (for `arbitrary-values` checks on font sizes)
-- What the spacing grid is (for `off-grid-spacing`)
-- Which Tailwind color families are permitted
+dna can measure hex, `rgb()` and `hsl()` values. An entry whose value is an alias, such as `var(--color-blue-600)`, is reported as not checked: name the primitive instead.
 
 ---
 
 ## Next steps
 
-Learn how DNA tracks conformance across source and rendered output in [Conformance](/docs/dna/concepts/conformance).
+See how dna uses this file to judge a change in [Conformance](/docs/dna/concepts/conformance).

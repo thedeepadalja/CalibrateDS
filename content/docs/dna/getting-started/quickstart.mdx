@@ -1,87 +1,111 @@
 ---
 title: "Quickstart"
-description: "Extract your design identity, run your first conformance check, and wire DNA into your AI IDE in three steps."
+description: "Set dna up in one command, commit what it writes, and see it stop a value that is off your scale."
 ---
 
 # Quickstart
 
-This guide takes you from a fresh install to a running conformance check in three steps.
+## 1. Install and run init
 
-## 1. Extract your identity
-
-Navigate to your project root and run:
+In your project root, on a committed working tree:
 
 ```bash
-dna start
+npm i -D @calibrate-ds/dna
+npx --no @calibrate-ds/dna init
 ```
 
-DNA scans your codebase and extracts what it already believes about design:
+`dna init` does four things:
 
-- **Palette** — CSS custom properties and Tailwind color tokens, with tier inference (primitive vs. semantic) from the alias graph
-- **Type scale** — font sizes in use, annotated for review
-- **Spacing grid** — the grid unit (default 4px) and optionally a declared spacing scale
-- **Component directories** — auto-detected for `inventory` and `similar`
+1. **Identity**: reads your CSS custom properties, design token files, Tailwind theme and the values your code uses into `.dna/identity.yaml`.
+2. **Pre-commit hook**: checks what each commit changes. It never replaces a hook dna did not write.
+3. **Agent instructions**: a dna block in `CLAUDE.md` or `AGENTS.md`.
+4. **MCP server**: a `"dna"` entry in the project's `.mcp.json`.
 
-Everything is written to `.dna/identity.yaml` with **per-rule provenance** — every value carries `{ from, at }` so you know which side held authority and when.
+It asks before it changes your `ds-lint.config.json` and `.gitignore`. With no terminal (CI, an agent's shell) it cannot ask, so it leaves those two alone: pass `--yes` to accept them. `--dry-run` prints the plan and writes nothing.
 
-DNA also writes a starter `ds-lint.config.json` (if none exists) so `dna check` has something to check immediately.
+On a small React project with CSS Modules, it ends like this:
 
-> **Nothing to extract → nothing written.** DNA never fabricates an identity. If it can't find design values, it says so and exits cleanly.
+```
+dna init:
+  identity done — .dna/identity.yaml created; written: ds-lint.config.json, .gitignore
+  hook     done — dna's check written to .git/hooks/pre-commit
+  agent    done — the dna block written to CLAUDE.md
+  mcp      done — created .mcp.json (npx --no @calibrate-ds/dna mcp)
+  commit: .dna/identity.yaml, .dna/usage.json, ds-lint.config.json, .gitignore, CLAUDE.md, .mcp.json
+```
 
-## 2. Run your first check
+A step that could not finish says `needs you:` with the command to run. Running `init` again is safe: finished steps say `already set`.
+
+If the output says JS/TS files were not read, the project has no TypeScript 5: see [Install](/docs/dna/getting-started/install#typescript-5).
+
+## 2. Commit what it wrote
+
+| File | Commit? | What it is |
+|---|---|---|
+| `.dna/identity.yaml` | Yes | The design system dna checks against |
+| `.dna/usage.json` | Yes | How often each value is used. The hook reads it to tell your conventions from one-offs |
+| `.dna/decisions.jsonl` | Yes, once it exists | Every `dna allow` and rule change, with its reason |
+| `ds-lint.config.json`, `CLAUDE.md` or `AGENTS.md`, `.mcp.json`, `.gitignore` | Yes | Setup |
+| `.dna/log.jsonl`, `.dna/state.json` | No, `init` adds them to `.gitignore` | Local scratch files |
+
+The hook itself is in `.git/hooks`, which git does not share. Each teammate runs `npx --no @calibrate-ds/dna hook install` once.
+
+## 3. Let the hook catch something
+
+This project's type scale has 12px and 14px. Commit a stylesheet with three values it does not have:
+
+```css
+.root { padding: 13px 16px; background: #ff5a1f; }
+.note { font-size: 13px; }
+```
+
+The commit is stopped (output trimmed):
+
+```
+✗ ds-lint — 1 error(s), 2 warning(s) — staged vs HEAD (changed lines) · 3 new · 0 existing — examined 25 · skipped 0
+  ERROR  off-system-near-miss src/components/Promo.module.css:2  font-size: 13px → off-system near-miss; to keep it: npx --no @calibrate-ds/dna allow type 13 --why "…" (did you mean 12px? 1px from the declared value 12px)
+  warn   off-system-near-miss src/components/Promo.module.css:1  padding: 13px 16px (13px) → … (warning: not a confident block)
+  warn   unusual-value        src/components/Promo.module.css:1  background: #ff5a1f → unusual value; to keep it: npx --no @calibrate-ds/dna allow color #ff5a1f --as <name> --why "…"
+```
+
+Only the error blocks. For each line, either use the value it suggests, or record that yours is deliberate:
 
 ```bash
-dna check
+npx --no @calibrate-ds/dna allow color '#ff5a1f' --as promo-orange --why "approved sale banner"
 ```
 
-On a fresh extraction, this should be clean — DNA checked against the code it just extracted from. Now make a change that violates the identity (use a raw hex color instead of a CSS variable) and run it again:
+That makes the colour legal in the files that use it now, and nowhere else. Add `--everywhere` for a value of the whole app. Commit the updated `.dna/` files with your change.
 
-```
-✗ color-family-allowlist · src/components/Button.module.css:14
-  rgba(182, 141, 66, 0.1) — not in the palette
-  → use var(--brand)
-
-✗ off-grid-spacing · src/components/Sidebar.module.css:31
-  gap: 2px — not divisible by the 4px grid
-  → nearest on-grid: 4px
-
-2 errors · 0 warnings
-```
-
-Three possible outcomes per run — never just pass/fail:
-
-| Outcome | Meaning |
-|---|---|
-| **pass** | Checked N files, all conformant — shown with counts |
-| **nothing-to-check** | No identity, no config, or no in-scope files — never shown as green |
-| **fail** | Violations found — listed with file, line, value, and a fix hint |
-
-## 3. Install the pre-commit hook
+To look up the token for a value before you write it:
 
 ```bash
-dna hook install
+npx --no @calibrate-ds/dna resolve '#2563eb'
 ```
 
-This installs a git pre-commit hook that runs `dna check` before every commit. Violations block the commit.
+## A large existing codebase
 
-## 4. Wire your AI IDE (optional)
+**Start with the hook, not an audit.** The hook judges only what a commit changes, so old code does not block anyone. `dna check --audit` reports every finding the code already has, all at once. Run it later, when you want to clean up.
+
+## 4. Check the wiring
 
 ```bash
-# Claude Code
-claude mcp add dna -- dna mcp
-
-# Or manually — add to your IDE's MCP config:
-# { "command": "dna", "args": ["mcp"] }
+npx --no @calibrate-ds/dna doctor
 ```
 
-Once connected, your AI assistant gains six tools: `dna_check`, `dna_resolve`, `dna_inventory`, `dna_similar`, `dna_doctor`, and `dna_start_preview`. It will call them on its own initiative when working on design-relevant files — checking the inventory before building, resolving raw values to tokens before writing them, and checking after every edit. No manual prompting needed.
+It prints one line per part of the setup, with the command that fixes each one that is not right. It will also point out that CI does not run dna yet. To check a pull request, compare with its base commit and fetch full history:
 
-See [MCP Overview](/docs/dna/mcp/overview) for the full setup guide.
+```bash
+npx --no @calibrate-ds/dna check --base=<base commit>
+```
+
+## 5. Your AI editor
+
+Clients that read `.mcp.json`, such as Claude Code, find the server `init` registered. For others, see [MCP Setup](/docs/dna/mcp/setup). The agent can then look up tokens, search your existing components and check its own edits before the hook does.
 
 ---
 
 ## Next steps
 
-- Understand how the identity file works in [Design Identity](/docs/dna/concepts/identity)
-- See all available rules in the [Rules Reference](/docs/dna/rules/reference)
-- Explore all CLI commands in the [CLI Overview](/docs/dna/cli/overview)
+- What is in the file you just committed: [Design Identity](/docs/dna/concepts/identity)
+- What blocks and what warns: [Conformance](/docs/dna/concepts/conformance)
+- Every command: [CLI Overview](/docs/dna/cli/overview)

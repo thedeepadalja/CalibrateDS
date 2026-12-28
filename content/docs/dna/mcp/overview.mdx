@@ -5,54 +5,57 @@ description: "How the DNA MCP server turns your AI IDE into a conformance-aware 
 
 # MCP Overview
 
-The **DNA MCP server** is a standalone process that exposes DNA's findings as structured data to an MCP client (Claude Code, Cursor, Windsurf). It is independent of the PTB MCP server — no shared code, no shared process.
+The **DNA MCP server** (`dna mcp`) gives an MCP client, such as Claude Code or Cursor, the same findings the `dna` commands print, as structured data. It is independent of the PTB MCP server: no shared code, no shared process.
 
 ## What is MCP?
 
-MCP (Model Context Protocol) is an open standard that lets AI IDEs call external tools during a conversation. When `dna mcp` is connected, your AI assistant gains six purpose-built tools that make it conformance-aware — without you prompting it.
+MCP (Model Context Protocol) is an open standard that lets AI IDEs call external tools during a conversation. When `dna mcp` is connected, your assistant can check your design system, look up tokens and list components without you copying terminal output into the chat.
 
 ## Why use MCP instead of the CLI
 
-Without MCP:
+Without MCP, you carry the output:
 ```
 terminal: dna check
-IDE: "here are the violations, please fix..."
+you: "here are the findings, please fix..."
 terminal: dna inventory
-IDE: "ok here are the components..."
+you: "and here are the components we have..."
 ```
 
-With MCP, the AI calls these tools on its own initiative:
+With MCP, the assistant asks for it:
 ```
-you: "add a hover state to the Button"
-AI: [calls dna_check → finds the change introduces a raw hex color]
-AI: "I noticed this introduces rgba(182,141,66,0.1) — I'll use var(--brand) instead."
+you: "add a green banner to the Home page, #2e7d33 from the design"
+AI: [calls dna_resolve with #2e7d33: not a token, nearest is brand, ΔE 0.2]
+AI: "That is almost exactly your brand colour, so I used the brand token."
 ```
 
 ## The six tools
 
 | Tool | What it does |
 |---|---|
-| `dna_check` | Run conformance and return structured findings — rule, severity, file, line, value, hint |
-| `dna_resolve` | Reverse-lookup a raw value → identity token, before the literal gets written |
-| `dna_inventory` | Return the component library as structured data — name, props, use-when, path |
-| `dna_similar` | Structural duplication findings, tagged `rebuild` or `clone`, with scores |
-| `dna_doctor` | Integration status as structured data — identity, hook, agent block, MCP, rules, theme config |
-| `dna_start_preview` | Preview what `dna start` would extract, without writing anything |
+| `dna_check` | Run the conformance check: rule, severity, file, line, value and a near match or exact fix when there is one. The result is paged |
+| `dna_resolve` | Look up a raw value before it is written: the token that holds it, or the nearest one |
+| `dna_inventory` | List the component library: name, props, use-when, path |
+| `dna_similar` | Find components rebuilt by hand, shapes cloned across files and new components that only wrap an existing one |
+| `dna_doctor` | Report what is wired in: identity, hook, agent block, MCP, CI, rules |
+| `dna_start_preview` | Show what `dna start` would extract, without writing anything |
 
-All six tools are **detector-only** — they never write source, config, or anything outside `.dna/`. The AI uses the findings to make its own edits with its own tools.
+The tools only report. They never edit your source, your config or any file git tracks: at most they update the git-ignored `.dna/log.jsonl` and `.dna/state.json`. The assistant makes its own edits with its own tools.
 
 ## Cooperation convention
 
-When `dna start` runs on a project, it auto-writes a short instruction block into that project's `CLAUDE.md` / `AGENTS.md`:
+`dna init` writes a short instruction block to your project's `CLAUDE.md` or `AGENTS.md`. It tells a coding agent to:
 
-> Before creating a new component, call `dna_inventory` and `dna_similar`.  
-> Before writing a raw value pulled from a design/frame, call `dna_resolve` — author with the token instead of a literal.  
-> After editing a design-relevant file, call `dna_check`.
+1. call `dna_inventory` and `dna_similar` before creating a component
+2. call `dna_resolve` before writing a raw value from a design, and prefer the nearest token when the value is not one
+3. call `dna_check` after editing styles, tokens or component markup
+4. run `dna start --force` when dna says the identity is out of date, and commit the refreshed identity
 
-This means a coding agent picks up the convention automatically on its first read of the project instructions — no manual step from the human. The pre-commit hook (`dna hook install`) is the real backstop; the MCP convention is cooperative enforcement on top.
+`dna agent-block` adds the block on its own, or refreshes it.
+
+This is a convention, not enforcement: an agent can skip it. The pre-commit hook (`dna hook install`, also part of `dna init`) is the backstop.
 
 ---
 
 ## Next steps
 
-See [MCP Setup](/docs/dna/mcp/setup) for installation instructions and IDE-specific configs, and [Tools Reference](/docs/dna/mcp/tools) for detailed tool schemas.
+See [MCP Setup](/docs/dna/mcp/setup) to connect your editor, and [Tools Reference](/docs/dna/mcp/tools) for each tool's inputs and results.

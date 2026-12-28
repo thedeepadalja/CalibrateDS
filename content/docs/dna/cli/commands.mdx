@@ -5,274 +5,522 @@ description: "Detailed reference for every dna CLI command."
 
 # Commands
 
-## dna start
+Every command takes `--help` and `--cwd=<dir>`. See [CLI Overview](/docs/dna/cli/overview) for the global flags, exit codes and config keys.
 
-Extract a design identity from the current codebase and write `.dna/identity.yaml`.
+## dna init
+
+Set dna up in a project with one command. Install it first, so the hook has a dna to run:
 
 ```bash
-dna start           # extract identity
-dna start --force   # re-extract over an existing identity.yaml
+npm i -D @calibrate-ds/dna
+npx --no @calibrate-ds/dna init
 ```
 
-Reads every stylesheet `dna check` lints — `.css`, `.scss`, `.less`, `.pcss` — so a value used only in a preprocessor file still reaches the identity.
+```bash
+dna init             # asks before changing the config and .gitignore
+dna init --yes       # change those two without asking (-y)
+dna init --dry-run   # print the plan, write nothing
+dna init --strict    # the hook blocks commits when dna is not installed
+dna init --json      # summary as JSON on stdout
+```
+
+It runs four steps:
+
+1. **Identity:** `dna start`. An existing identity is kept
+2. **Hook:** `dna hook install`. A hook dna did not write is never replaced
+3. **Agent instructions:** `dna agent-block`
+4. **MCP:** a `"dna"` entry in the project's `.mcp.json`. Other servers are kept
+
+Each step ends as `done`, `already set` or `needs you: <command>`, followed by the files to commit. Running it again changes nothing that is already set. It writes the hook, the agent block and the `.mcp.json` entry without asking, and asks before it changes `ds-lint.config.json` and `.gitignore`. With no terminal (CI, an agent) it cannot ask and leaves those two alone, so use `--yes`. Exit `1` only when a step was refused or failed.
+
+> On a large existing repository, start with the hook rather than `dna check --audit`. The hook judges new changes. An audit reports everything the code already has.
+
+---
+
+## dna start
+
+Extract a design identity from the codebase and write `.dna/identity.yaml`.
+
+```bash
+dna start           # extract the identity
+dna start --force   # re-extract and merge with the existing identity
+dna start --all     # print every row of lists that are cut short
+dna start --yes     # also make the proposed changes outside .dna/ (-y)
+```
+
+It reads the same files `dna check` lints (`includePaths` minus `excludePaths`), plus everything in `tokenSources`.
 
 **What it extracts:**
-- CSS custom properties (the palette, with tiers inferred from the token resolution graph)
-- Tailwind color tokens and the configured spacing scale — a real `theme.spacing` / `extend.spacing` in your `tailwind.config.*` is recorded as `scales.spacingScale`
-- shadcn/ui-style HSL-channel tokens (`--primary: 142 71% 29%`) — recognized as colors only when real usage corroborates them via `hsl(var(--x))` somewhere in live source; a bare number triple is never fabricated into a color
-- Font sizes in use (the type scale), with observed-in-usage values annotated for review — the extractor surfaces, never silently drops
-- The spacing grid unit
-- Radius scale and idioms
+- Colours, from CSS custom properties, the Tailwind theme and usage
+- The type scale, spacing grid and steps, and radius scale
+- Font families
+- [Design token files](/docs/dna/concepts/identity) in the W3C (DTCG) format
 
 **What it writes:**
-- `.dna/identity.yaml` — the identity with per-value provenance
-- `ds-lint.config.json` — a starter lint config (if none exists)
-- An instruction block in `CLAUDE.md` / `AGENTS.md` (if present) telling AI IDEs to call the MCP tools on their own initiative — inventory/similar before building, resolve before writing raw values, check after design-relevant edits
+- `.dna/identity.yaml`, the identity. Commit it
+- `.dna/usage.json`, how often each value is used. The learned engine reads it to find your conventions. Commit it
+- Nothing else without a yes. The starter `ds-lint.config.json`, `inventory.dirs`, the agent block and the `.gitignore` lines are proposals
 
-> **An existing `identity.yaml` is never overwritten without `--force`.** It is a record, not derived output — re-extraction without `--force` leaves the recorded history intact.
+In a terminal, dna shows each proposal and asks once per file. The default is no. Without a terminal it prints them with an `apply:` command and carries on. Scripts that want the changes made need `--yes`.
 
-**What `--force` does.** It re-extracts and merges with the existing file rather than starting blank: values are re-derived from source, while adopted and hand-recorded entries (any `from` other than `code`) are kept. Since 0.2.19 that includes the **type scale** — `from: code` steps follow the source, with added and removed steps named in the diff — and a key written twice in one block is repaired (first occurrence wins, reported on a `duplicate key repaired` line). Anything rewritten that is not an entry change is stated on its own line; compare the file diff before committing.
+### Re-extracting with --force
 
-Since 0.2.20, `--force` also:
-- **re-derives `scales.spacingScale`** when the loaded `tailwind.config.*` declares a spacing scale — the array becomes that scale plus your adopted values, with added and removed values named. A value typed into the array by hand is removed; keep one the theme does not declare with `dna allow spacing <px> --why "…"`
-- **keeps `intent:` items exactly as typed**, comments included (0.2.19 rewrote the block to `intent: []`)
-- **lists what it does not write back** — a `not carried forward` block under the diff names each piece of hand-written text it dropped (a field dna does not carry, text after an entry's closing brace, …), with its line number in the file as it was on disk
+A plain `dna start` never overwrites an identity. Run `--force` when `dna check` tells you the tokens moved:
 
-> If a `tailwind.config.*` cannot be loaded (dependencies not installed, a failing import, a syntax error), `dna start` reports it as `config-load-error` and `--force` carries the theme-sourced steps forward unverified instead of deleting them.
->
-> dna reads **one** `tailwind.config.*` per project, as Tailwind itself does. When `tokenSources` matches several, every other match is named on a `config-not-read` line and never executed — list the one to read alone (or first) in `tokenSources`, or run dna inside the package.
+```
+⚠ identity is out of date: 1 declared value changed (palette.brand #2f79da → #2255cc) — run `dna start --force` to refresh, read the "would make legal" list it prints, then commit .dna/identity.yaml
+```
+
+`--force` merges. Values recorded from code are read again. Entries from `dna allow`, or with any `from` other than `code`, are kept with their reason. It then prints a diff:
+
+```
+✓ identity re-extracted — .dna/identity.yaml
+  identity diff (--force re-extraction):
+    palette: 2 added, 0 removed, 1 value changed, 0 value reformatted, 0 provenance changed, 0 annotation changed
+      + blue: #2f79da   (from: code, at: 2026-12-28)
+      + blue-2: #2f79db   (from: code, at: 2026-12-28)
+      ~ brand: value #2f79da → #2255cc
+```
+
+Read the diff before you commit. A `would make legal` line names values the last check blocked and the new identity would accept. Fix mistakes in the code first, then run `--force` again.
+
+> A `tailwind.config.*` that cannot be loaded is named as `config-load-error`. dna reads one Tailwind config per project: if `tokenSources` matches several, the others are named as `config-not-read`.
 
 ---
 
 ## dna check
 
-The conformance gate. Runs lint, cn-merge guard, rendered conformance, and structural manifests.
+The conformance gate. By default it checks the lines you changed.
 
 ```bash
-dna check                    # diff-default: only changed files
-dna check --audit            # whole-repo scan
-dna check --only=lint        # specific layers only
-dna check --only=lint,render
-dna check --all-findings     # print every finding (default: first 1,000 errors + 1,000 warnings)
+dna check                           # changed lines vs HEAD
+dna check --base=origin/main        # changed lines vs another ref
+dna check --audit                   # the whole repo
+dna check --only=lint,cn            # only these steps
+dna check --fix                     # preview exact token rewrites
+dna check --fix --yes               # write them
+dna check --json                    # one JSON document on stdout
+dna check --audit --record          # also record decisions and usage counts
+dna check --all-findings            # no 1,000-line limit
 ```
 
-**Layers:**
+```
+✗ ds-lint — 2 error(s), 6 warning(s) — diff vs HEAD (changed lines) · 8 new · 0 existing — examined 4 · skipped 0
+  ERROR  off-system-near-miss src/app.css:4  font-size: 15px → off-system near-miss; to keep it: dna allow type 15 --why "…" (did you mean 14px? 1px from the declared value 14px)
+  warn   unusual-value        src/app.css:4  padding: 13px → unusual value; to keep it: dna allow spacing 13 --why "…" (not declared, and there is no convention tier (a small repo): only declared values are legal; off the 8px grid)
+```
 
-| Layer | Flag | Requires |
+A value your project declares, adopted or commonly uses is legal. A value close to one of those is `off-system-near-miss`. Anything else is `unusual-value`, a warning. By default a near miss is an error only as an arbitrary class (`text-[15px]`) or a stylesheet `font-size`. See the [Rules Reference](/docs/dna/rules/reference).
+
+**Steps:**
+
+| Step | `--only=` | Needs |
 |---|---|---|
-| Lint (source) | `--only=lint` | identity.yaml |
-| cn-merge guard | `--only=cn` | identity.yaml |
-| Rendered | `--only=render` | puppeteer-core peer + Vite |
-| Manifests | `--only=manifest` | `.dna/frames/` |
+| Lint | `lint` | An identity |
+| cn-merge guard | `cn` | `cn.module` in `ds-lint.config.json` |
+| Rendered | `render` | `check-rendered.config.json`, `puppeteer-core` and Chrome |
+| Manifests | `manifest` | `manifest.config.json` and generated manifests |
+| Similar | `similar` | `inventory.dirs`. Runs only when `--only` names it, and not with `--json` |
 
-A `tailwind.config.*` that cannot be loaded is reported as a named `config-load-error` skip — the headline gains `1 theme config not loaded` and an otherwise clean run prints `⚠` instead of `✓`. The same goes for a config that was matched but not read (`config-not-read`, headline `N theme config(s) not read`) — dna reads one theme config per project. The `cn` and `render` steps and `dna resolve` name both cases too.
+**TypeScript.** dna needs TypeScript 5 to read JS/TS files. It uses the project's copy first, then the one next to dna. If neither works, those files are skipped and named: `npm i -D typescript@5` fixes it.
 
-**Large runs.** `dna check` prints at most 1,000 errors and 1,000 warnings. Past that it prints how many more there are; the headline and the exit code still count everything, every finding is in `.dna/log.jsonl`, and `--all-findings` prints them all.
+### Exit codes
 
-Exit `1` on violations; `0` on clean or nothing-to-check. Tri-state output — a run with nothing to check never renders as a green pass.
+`0` is clean, `1` is an error or a failure, and `2` means the run was expected to check something and checked nothing. For example, `--audit` with an `includePaths` folder that does not exist:
+
+```
+  ⚠ include path 'docs' does not exist
+  ✗ dna check — nothing was checked: lint examined 0 files (skipped 0) — exit 2 (pass --allow-empty to exit 0 when nothing is checked)
+```
+
+`--allow-empty` turns that `2` into `0`. A diff with nothing to check is always `0`, and so is a project with no identity yet. Full table: [Exit codes](/docs/dna/cli/overview#exit-codes).
+
+### --fix
+
+`--fix` rewrites only findings with exactly one exact token answer: an arbitrary colour class (`bg-[#2f79da]` to `bg-brand`), and, with the `prefer-token` rule on, a CSS colour.
+
+```
+dna check --fix — 1 change in 1 file:
+--- a/src/app.css
++++ b/src/app.css
+-.q { color: #2f79da; }
++.q { color: var(--brand); }
+  not fixed — 3 findings with no exact token answer dna can write:
+    src/app.css:4  off-system-near-miss  color: #2f79db — near only: no token holds this exact value — did you mean #2f79da? ΔE 0.1 from the declared value #2f79da
+```
+
+Without `--yes` it shows the diff, asks in a terminal, and exits `1` if there are changes to make. Class rewrites need Tailwind installed, because dna asks it whether the new class exists. Spacing, type and radius are not rewritten.
+
+### --json
+
+The document goes to stdout and the readable report to stderr. It cannot be combined with `--fix`.
+
+```json
+{
+  "schema": 1,
+  "status": "fail",
+  "exitCode": 1,
+  "mode": "diff vs HEAD",
+  "steps": { "lint": { "status": "fail" }, "cn": { "status": "no-op", "reason": "cn-not-configured" } },
+  "summary": { "errors": 2, "warnings": 6 },
+  "findings": [
+    {
+      "rule": "off-system-near-miss",
+      "severity": "error",
+      "file": "src/app.css",
+      "line": 4,
+      "kind": "fontSize",
+      "nearMatch": "did you mean 14px? 1px from the declared value 14px"
+    }
+  ]
+}
+```
+
+This example is trimmed. Each finding also has `value`, `snippet` and `message`, and `stepResults` lists what every step examined and skipped. `status` is `pass`, `no-op`, `fail`, `error` or `no-identity`.
+
+### --record
+
+A plain check never changes a tracked file. It tells you when there is something to record:
+
+```
+1 new trust-decision(s) not recorded in .dna/decisions.jsonl — `dna check --audit --record` records them
+```
+
+`dna check --audit --record` appends those decisions to `.dna/decisions.jsonl` and refreshes `.dna/usage.json`. Commit your work first: the usage counts are written only from committed code. Then commit both files.
+
+### In CI
+
+Check out full history (`fetch-depth: 0`) and pass the pull request's base:
+
+```bash
+npx --no @calibrate-ds/dna check --base=<base sha>
+```
+
+A base ref git cannot find exits `1`.
 
 ---
 
 ## dna resolve
 
-Reverse-lookup a raw value to its identity token — the **proactive counterpart to `dna check`**. Author in the token vocabulary on the first pass, instead of writing a literal and getting it flagged after the fact.
+Look up a raw value before you write it.
 
 ```bash
-dna resolve "#2E7D32"        # color → token name
-dna resolve "rgb(46,125,50)" # same color, same answer
-dna resolve 16px             # length → token(s)
-dna resolve 1rem
+dna resolve "#2E7D32"        # colour, in any CSS spelling
+dna resolve 16px             # length: type, spacing and radius
+dna resolve "Alpha Sans"     # font family
 ```
 
-Given a color (hex or `rgb()`/`rgba()` — equivalent inputs resolve identically) or a length, it prints the matching identity token name(s) labeled by axis. A value that sits on **multiple scales** (e.g. both a spacing step and a radius step) reports **all** of them, never just one.
+```
+$ dna resolve '#2F79DA'
+✓ '#2F79DA' resolves to:
+    color    brand
 
-**Tri-state and honest:**
-- A well-formed value that isn't in your identity prints **"not a token"** — no green tick
-- No identity yet → prints the `dna start` prompt
-- Malformed input → a clean error
+$ dna resolve '#2f79db'
+— '#2f79db' is not in your identity — not a token. `dna check` would flag this literal.
+  nearest token within ΔE 2.0 (CIEDE2000):
+    brand  ΔE 0.1  (#2f79da)
+  prefer a token above; if this value is deliberate, record it and say so in the commit:
+    dna allow color '#2f79db' --as "<name>" --why "<reason>"
+```
 
-Detector only — reads the identity, writes nothing.
+- Every token that holds the value is listed, on every axis
+- A translucent colour is not its opaque version, and matches only tokens with that alpha
+- A value allowed only in some files is not a project token, so it does not resolve
+- A value that is not a token still exits `0`. Input dna cannot parse, such as `1.5em`, exits `1`
+
+It writes nothing.
 
 ---
 
 ## dna allow
 
-Adopt a deliberate arbitrary value directly into `identity.yaml`'s enforced section — an exception with a reason is a decision; one without is drift.
+Adopt a deliberate exception into the identity, with a reason.
 
 ```bash
-dna allow spacing 18px --why "hero optical adjustment"
-dna allow radius 10px --as chip --why "marketing cards"
+dna allow spacing 18 --why "hero optical adjustment"
+dna allow type 15 --why "legacy article body"
+dna allow radius 10 --as chip --why "marketing cards"
 dna allow color "#1DA1F2" --as twitter --why "brand-mandated embed"
-dna allow type 15px --why "legacy article body"
+dna allow font "Gamma Serif" --why "editorial pull quotes"
+dna allow family blue --why "chart palette"
 ```
 
-- Takes effect on the next `dna check` immediately — no `dna start` re-run, no hand-editing YAML
-- `--why` is **required**; `--as <name>` names the value on every axis (required for `radius` and `color`; `type` and `spacing` default to `step-<px>`). A name that already holds a different value is refused — exit `1`, nothing written
-- Stamps provenance and appends the decision to `.dna/decisions.jsonl`
-- A value that is already on its axis but not adopted — a theme step, an extracted step, a declared or observed colour — is recorded as adopted (`✓ recorded as adopted`). Only a value an adopted entry already holds is a no-op
-- **Survival across re-extraction:** adoptions survive `dna start --force` on all four axes, value and provenance intact. One the fresh scan no longer finds in source is kept and annotated as not seen by the static scan, never silently dropped
+Lengths are plain px numbers: `18`, not `18px`. `--why` is required and must be a real reason. `--as` names the value, and is required for `radius` and `color`. The next `dna check` uses it at once.
+
+### Where the value is legal
+
+An allow covers files, not the whole project:
+
+```
+✓ adopted — scales.type.step-15 = 15px (immediate effect on `dna check`).
+  legal in src/app.css, src/pages/Home.tsx only — the staged files that use it (`in` on the entry); in any other file it stays a finding that names where it is allowed.
+```
+
+| Flag | The value is legal in |
+|---|---|
+| none | The staged files that use it. With none staged, the changed or untracked files. Otherwise every file that uses it now |
+| `--in <path>` | That file or folder. Repeat it for more. The files do not have to exist yet |
+| `--everywhere` | Every file |
+
+If no file uses the value yet, dna writes nothing and asks for one of the flags. To widen an entry later, run the command again with `--in` or `--everywhere`. Entries with no `in` are legal everywhere.
+
+### Colour families
+
+`dna allow family` adds a Tailwind colour family to `allowedFamilies` in `ds-lint.config.json`. It asks first. Without a terminal it needs `--yes`, or it changes nothing and exits `1`.
+
+> **Allowing one family closes the palette.** Every Tailwind family you have not listed then becomes a finding. To keep the palette open, allow the single colour instead.
+
+Each adoption is recorded in `.dna/decisions.jsonl` and survives `dna start --force`.
 
 ---
 
 ## dna inventory
 
-List every exported component in the configured `inventory.dirs` — parsed fresh from source on every run.
+List the components in `inventory.dirs`, parsed fresh from source.
 
 ```bash
-dna inventory          # human-readable output
-dna inventory --json   # machine-readable JSON
+dna inventory
+dna inventory --json
 ```
 
-**Output:**
-
 ```
-inventory — 8 component(s). Check here BEFORE building anything new.
+inventory — 1 component(s). Check here BEFORE building anything new.
 
-  Button             {variant, size, disabled}
-                     Primary action. Use for all form submissions.  ·  src/components/Button.tsx
-
-  Card               {title, children, footer}
-                     Container for grouped content.  ·  src/components/Card.tsx
+  Badge              {tone, children}
+                     Small status label.  ·  src/components/Badge.tsx
 ```
 
-> For components, the failure mode is **ignorance, not defiance.** An AI writes a new Card because it never looked — not because it was told to. `dna inventory` is designed to be read at session start.
-
-Requires the optional `typescript` peer to parse JSX/TSX components.
+- It reads `.js`, `.jsx`, `.ts` and `.tsx` files up to 3 folders below each entry. Deeper files are named and skipped
+- Exports that start with a capital letter are listed. A component re-exported from a package is listed as a `re-export`, with no props
+- A barrel `index.ts` does not list a component twice
+- With no `inventory.dirs`, or no TypeScript, it exits `2`. `--allow-empty` makes that `0`
 
 ---
 
 ## dna similar
 
-Two advisory duplication checks over the same structural scorer (role-normalized shape + class shape, asymmetric containment). Diff-default; `--audit` for the whole tree.
+Find duplicated UI. Checks changed files by default, or the whole repo with `--audit`.
 
 ```bash
-dna similar              # changed/untracked files only
-dna similar --audit      # whole repo
+dna similar
+dna similar --base=origin/main
+dna similar --audit
 ```
 
-**Check 1 — rebuild of an existing component.** Changed JSX is scored against the component library: *"you rebuilt `<Metric>` by hand."* A rebuild is roughly the component's size and explains most of the candidate's features — caught even when the tag names differ.
-
-**Check 2 — clone of a net-new shape.** Near-identical subtrees clustered across the scanned files themselves: a shape repeated ≥2× with **no** backing component — *"extract one and reuse it."* This is the case rebuild-matching is structurally blind to, since neither copy has a library entry to match against.
+**Rebuilds:** JSX that matches a component you already have.
 
 ```
-similar — 2 findings
-
-  rebuild   src/screens/Dashboard.tsx:42
-            → Card (src/components/Card.tsx)  score: 0.91
-
-  clone     src/screens/Pricing.tsx:18 · src/screens/Landing.tsx:74
-            → same net-new shape ×2, no backing component
+⚠ similar — 1 subtree(s) look like a rebuild of an existing component (2 checked, 1 file(s), threshold 80%):
+  src/pages/Home.tsx:3  100% match to <Badge> (src/components/Badge.tsx); use it instead of rebuilding it
 ```
 
-> **Both checks are advisory — exit 0, never gating.** A finding is information for a human, not a broken build.
+**Clones:** the same shape in several places, with no component behind it.
 
-Configure in `ds-lint.config.json`:
-
-```json
-{
-  "similar": {
-    "threshold": 0.8,
-    "minEvidence": 8,
-    "exclude": ["SpecialCard"],
-    "enabled": true
-  }
-}
 ```
+⚠ similar — 1 clone cluster(s): a shape repeated across files with NO backing component — extract one and reuse it:
+  repeated 2× (18-feature shape, no component):
+    src/pages/A.tsx:1
+    src/pages/B.tsx:1
+```
+
+It also names a new component that only wraps an existing one, and duplicates added on two sides of a merge.
+
+Findings exit `0`. Set `"similar": { "block": true }` to make a new rebuild an error here and in the pre-commit hook. Clones and wrappers never block. To accept a component that is meant to look alike, add its name to `similar.exclude`. All options are in [Configuration](/docs/dna/cli/overview#configuration).
 
 ---
 
 ## dna shapes
 
-Derive a candidate component vocabulary from committed Figma frame dumps, ranked by frequency (rule of three).
+Propose components from a Figma frame dump: shapes that appear at least 3 times across at least 2 frames.
 
 ```bash
 dna shapes
+dna shapes --json
 ```
 
-Reads `.dna/frames/` and extracts recurring structural patterns. Useful for bootstrapping a component inventory from design before writing code.
+```
+shapes — 3 frame(s) scanned · propose ≥3× across ≥2 frames
+
+PROPOSED COMPONENTS (1):
+   1. Card                         3× across  3 frame(s) · ~3 nodes
+      varies: —   names: Card×3
+      frames: About · Home · Pricing
+```
+
+Name the dump in `manifest.config.json`:
+
+```json
+{ "shapes": { "dump": ".dna/figma/frames.json" } }
+```
+
+With no dump it exits `2`. dna never fetches from Figma: you export the dump and commit it.
 
 ---
 
 ## dna gen-manifest
 
-Generate structural screen manifests from Figma frame dumps for use by `dna check --only=manifest`.
+Write one structural manifest per screen, for `dna check --only=manifest` to hold the page to.
 
 ```bash
-dna gen-manifest
+dna gen-manifest         # every screen
+dna gen-manifest home    # one screen
 ```
 
-Reads `.dna/frames/` and writes `.dna/manifests/`. Each manifest describes the expected major sections and their vertical order for a screen.
+```json
+{ "screens": { "home": { "figma": "<file key>", "page": "src/pages/Home.tsx" } } }
+```
+
+For each screen in `manifest.config.json` it reads `.dna/figma/<screen>.figma.json`, takes the `Sec-*` layers from top to bottom, and writes `manifests/<screen>.json`:
+
+```
+✓ home: [hero · pricing] → manifests/home.json
+```
+
+The page declares its sections with `data-section="hero"` attributes. The check fails on a missing or reordered section and warns on an extra one. Use `cacheDir` and `manifestDir` to change the two folders.
 
 ---
 
 ## dna figma diff
 
-**Advisory, optional, hermetic** structural change detector — answers "what changed structurally in the frames since I last looked?" without touching the network.
+Report which sections changed between the committed frame dump and a fresh one.
 
 ```bash
-dna figma diff --fresh=./scratch-dump          # diff every configured screen
-dna figma diff --fresh=./scratch-dump home     # diff one screen
+dna figma diff --fresh=./fresh         # every screen
+dna figma diff --fresh=./fresh home    # one screen
 ```
 
-- **Baseline vs fresh.** The baseline is the committed dump `gen-manifest` already reads (`<cacheDir>/<screen>.figma.json` — the last frame state you accepted into git). The fresh dump is one you just produced, passed via `--fresh=<dir>`.
-- **Hermetic.** Pure local dump-vs-dump. No fetching, no credentials, no network-capable import — the same isolation guarantee as `dna check`.
-- **Structural only.** Reports the `Sec-*` section delta per screen — **added**, **removed**, and **reordered** (same set, new y-order). Token-value and shape deltas are deliberately out of scope.
-- **Tri-state, middle never green.** `pass` (✓ structurally identical) · `no-op` (• no baseline or no fresh dump, naming the reason) · `delta` (Δ a real change).
-- **Advisory exit convention.** A real delta reports and exits `0`. The only non-zero exit is a hard error — a malformed dump or missing `--fresh`.
+```
+Δ home: baseline [hero · pricing] → fresh [hero · faq · pricing]
+    + added     'faq'
+```
 
-dna is code-first: a frame change is *information*, not automatically a code violation. This ships as a reporting command, never a gate.
+It reports sections added, removed and reordered, not token or style changes. It is advisory: a change exits `0`. A missing `--fresh` or a malformed dump exits `1`. Comparing nothing, such as a `--fresh` folder without the screen's dump, exits `2`.
 
 ---
 
 ## dna hook install
 
-Install a git pre-commit hook that runs `dna check` before every commit.
+Install a pre-commit hook that checks what each commit changes.
 
 ```bash
 dna hook install
-dna hook install --force   # replace a pre-commit hook dna didn't write
+dna hook install --strict           # block commits when dna is not installed
+dna hook install --force            # replace a hook dna did not write
+dna hook install --config=<path>    # the hook passes this config
 ```
 
-Writes `.git/hooks/pre-commit`. A failing check blocks the commit.
+The hook runs `lint`, `cn` and `similar` on the staged content. Errors block the commit and warnings do not. Rendered and manifest checks belong in CI. A `pre-merge-commit` hook is installed too, so merge commits are checked.
 
-> **It refuses to overwrite a pre-commit hook it didn't write itself.** Pass `--force` to replace a foreign hook — its content is lost once you do, so back it up first. Re-running over dna's own prior install always proceeds without `--force`.
+- **dna not installed:** the commit goes through with `dna: not installed (run npm install) — commit not checked`. With `--strict` it is blocked
+- **A hook dna did not write:** dna refuses to replace it. `--force` copies it to `pre-commit.dna-backup-<timestamp>` first
+- **husky or another `core.hooksPath`:** dna adds its own marked block to the existing file or prints the line to add
+- **Monorepos:** run it inside the package. dna adds a block for that package to the hook at the top of the repository, asking first or with `--force`
 
 ---
 
 ## dna agent-block
 
-Insert or refresh the agent-instruction block — the same one `dna start` writes — in `CLAUDE.md` / `AGENTS.md`, without re-extracting an identity.
+Insert or refresh the instructions that ask a coding agent to use dna's tools.
 
 ```bash
 dna agent-block
 ```
 
-Replaces only the delimited region if the block is already present, and writes nothing when it is already up to date.
+It writes to `CLAUDE.md` or `AGENTS.md`, and creates `CLAUDE.md` if neither exists. Only the marked block is replaced, and nothing is written when it is already current. It does not ask first. Run it after upgrading dna to pick up new wording.
 
 ---
 
 ## dna doctor
 
-One-screen integration status: is dna actually wired in, not just installed?
+Is dna wired in, and what needs a decision?
 
 ```bash
 dna doctor
 dna doctor --json
 ```
 
-Each line is `ok`, `warn`, `missing`, or `unknown`, with the one fix command where there is one. It covers the identity (present, tracked in git, staleness, duplicate keys), the agent-instruction block, the pre-commit hook, MCP registration in `.mcp.json`, a CI step running `dna check`, which `dna` binary would run, and the active rule table. A `theme-config` line appears only when a `tailwind.config.*` could not be loaded or was matched but not read — to name the error, `dna doctor` executes that config.
+```
+dna doctor — integration status
+  ✓ identity: present
+  ✓ identity-tracked: .dna/identity.yaml is tracked
+  ✓ agent-block: agent-instruction block present
+  ✓ hook: dna-marked pre-commit hook present, current body (no --config)
+  ✓ mcp-config: `dna mcp` registered in .mcp.json
+  ⚠ unreviewed-values: 1 identity value is unreviewed (fonts 1)
+      fonts — a font family used in code and declared nowhere:
+          "Inter"  1 use in 1 file  src/app.css:1  dna allow font "Inter" --why "…"
+```
 
-Reads only — writes nothing.
+Each line is `ok`, `warn`, `missing` or `unknown`, with a fix where there is one. It always exits `0`, so use `dna check` as your gate.
+
+**Always shown:** `identity`, `identity-tracked`, `agent-block`, `hook`, `mcp-config`, `ci`, `which-dna`, `typescript` and `rules`.
+
+**Shown when they apply:**
+
+| Line | What it tells you |
+|---|---|
+| `unreviewed-values` | Values found in usage that nobody has decided on, with the command that keeps each |
+| `review-notes` | The `REVIEW` notes in the identity are out of date |
+| `decisions` | Allows and ignores that no longer match anything, or have no reason |
+| `allow-scope` | Allows with no `in`, or whose `in` names a path that is gone |
+| `unused-tokens` | Custom properties used nowhere dna reads |
+| `identity-health` | Crowded type steps, text under 12px, too many translucent levels or font families |
+| `contrast` | Your `pairs` that fall below their WCAG threshold |
+| `unscanned-styles` | Files with styles that dna does not check |
+| `scan-paths`, `inventory-dirs` | Config paths that read nothing |
+| `theme-config`, `token-sources`, `token-scopes` | Token files that were not read, or tokens with conflicting values |
+| `pinned-values` | Identity values kept by hand that differ from the code |
+| `ledger-paths` | Old ledger keys in the config that dna ignores |
+
+To settle an unreviewed value, run the `dna allow` command on its row, or remove the usage and run `dna start --force`.
+
+To accept a health note or an unchecked file, acknowledge it in `ds-lint.config.json` with a reason:
+
+```json
+{
+  "identityHealth": {
+    "minTextSize": 11,
+    "acknowledge": [
+      { "id": "alpha-cluster:#112233:0.08,0.2,0.35,0.5", "reason": "overlay ramp, four steps by design" }
+    ]
+  },
+  "unscannedStyles": {
+    "acknowledge": [
+      { "path": "emails/**", "reason": "email markup, inline styles by necessity" }
+    ]
+  }
+}
+```
+
+The `id` is printed under each note. An entry without a reason is not accepted.
+
+---
+
+## dna ledger copy
+
+Copy decisions from an old ledger into `.dna/decisions.jsonl`. You need it only if your config has `ledgerDir` or `decisionsFile`, which dna now ignores.
+
+```bash
+dna ledger copy --dry-run   # say how many would be copied
+dna ledger copy
+```
+
+```
+✓ dna ledger copy: copied 1 decision from .old/decisions.jsonl into .dna/decisions.jsonl.
+```
+
+The old file is left as it was. Once the new one is committed, delete the old file and the config key.
 
 ---
 
 ## dna mcp
 
-Start the standalone MCP server. See [MCP Overview](/docs/dna/mcp/overview).
+Start the MCP server. See [MCP Overview](/docs/dna/mcp/overview) for the tools and [MCP Setup](/docs/dna/mcp/setup) for client config.
 
 ```bash
 dna mcp
 dna mcp --cwd=/path/to/project
+dna mcp --no-exec-config
 ```
 
-The server re-reads a `tailwind.config.*` whose contents changed since it last loaded it — no restart needed — and exits on its own once its client has gone (stdin closed, no call in flight).
+Each call runs on the tool's own `cwd` argument, else `--cwd`, else the client's workspace root, else the server's working directory. With `--no-exec-config`, no call can run the project's code, even one that asks to.

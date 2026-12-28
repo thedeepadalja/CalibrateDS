@@ -109,8 +109,8 @@ const CHANNELS = [
     desc: 'Extracts the design identity your codebase already believes, then gates every change against it.',
     terminal: [
       { type: 'cmd', text: '$ dna check' },
-      { type: 'err', text: '✗ raw rgba(182,141,66)' },
-      { type: 'muted', text: '  → use var(--brand)' },
+      { type: 'err', text: '✗ text-[15px]' },
+      { type: 'muted', text: '  → did you mean 14px?' },
       { type: 'muted', text: '1 error · 0 warnings' },
     ],
     href: '/dna',
@@ -146,7 +146,7 @@ const TRAVEL = 5;
 
 const INSTALLS = [
   { label: 'PTB', cmd: 'npm install -g @calibrate-ds/cli', docs: '/docs/getting-started/quickstart' },
-  { label: 'DNA', cmd: 'npm install -g @calibrate-ds/dna', docs: '/docs/dna/getting-started/install' },
+  { label: 'DNA', cmd: 'npm i -D @calibrate-ds/dna', docs: '/docs/dna/getting-started/install' },
 ];
 
 const rise = {
